@@ -430,6 +430,19 @@ export function rowIsInbox(row: MasterRow): boolean {
   )
 }
 
+/**
+ * 编程工段看板上该不该出现 (于海伟 2026-11-29) —— 只看还在产的单: 已出货、
+ * 暂停/取消、待确认 (等客户通知)、待提货的都不算, 工号上写着「作废」「测试」
+ * 的也不算。退货返工、制程返工的照样要做, 留着。编程常常做完了没点完成, 单子
+ * 出了货还一直挂在「在此」里, 看板上一百多张, 真正要编的找不到。
+ */
+export function rowIsLiveForProgramming(row: MasterRow): boolean {
+  if (rowIsInbox(row)) return false
+  if (row.activeReturn || row.isProcessRework) return true
+  if (row.isShipped || row.pausedAt || row.awaitingConfirm || row.awaitingPickup) return false
+  return !/作废|测试/.test(row.jobNo)
+}
+
 /** True when the job is deliberately on hold (暂停). Independent of isShipped;
  *  the 在产 / 暂停 / 已出货 split treats 暂停 as a slice of not-yet-shipped. */
 export function rowIsPaused(row: MasterRow): boolean {

@@ -59,6 +59,8 @@ import { isDimRow } from './inspection-report'
 import type { InspectionReport, InspectionReportPatch } from './inspection-report'
 import { buildRows } from './fenqi'
 import { sharedRead } from './shared-read'
+import { getConfirmJobIds } from './pending-confirm'
+import { getPickupJobIds } from './pickup'
 import type { FenqiData, FenqiJob, FenqiLine, FenqiEvent } from './fenqi'
 
 /*
@@ -7464,7 +7466,11 @@ export type ProgrammingQueue = {
 }
 
 export async function getProgrammingQueue(): Promise<ProgrammingQueue> {
-  const rows = await getMasterRows()
+  const [rows, confirmIds, pickupIds] = await Promise.all([
+    getMasterRows(),
+    getConfirmJobIds().catch(() => new Set<string>()),
+    getPickupJobIds().catch(() => new Set<string>()),
+  ])
   // 什么算"要编的活":
   //   还没出货 —— 货都发出去了, 那张单的编程格子有没有人点已经无所谓, 它不
   //     是活。厂里很多老单的编程从来没人点过, 全放进来就是几百张单、上万个
@@ -7472,16 +7478,19 @@ export async function getProgrammingQueue(): Promise<ProgrammingQueue> {
   //   没暂停   —— 停掉的单不该占编程台。
   //   路线里有编程这一站。
   //
-  // 注意这里**不**排除"编程已经做完"的单: 已经编好的件也要摆出来 (标成已
-  // 编), 否则编完就从台面上蒸发, 管理的人无处回答"这张单编程做完没有" ——
-  // 那正是这一页最常被问到的一句话。
+  //   不在等通知 —— 待确认 (等客户通知)、待提货的单不是编程的活。
+  //   编程还没做完 —— 做完的整张单不再摆着 (于海伟 2026-11-29: 已完成的、暂
+  //     停的、等通知的、无关的都不要); 还有零件没编的单照样整张摊开。
+  //   工号上写着「作废」「测试」的不算。
   const jobs = rows
     .filter((r) => {
       if (r.status && r.status !== 'ready') return false
       if (r.isShipped) return false
       if (r.pausedAt) return false
+      if (confirmIds.has(r.id) || pickupIds.has(r.id)) return false
+      if (/作废|测试/.test(r.jobNo)) return false
       const c = r.cells['编程']
-      return !!c && c.total > 0
+      return !!c && c.total > 0 && (c.pending > 0 || c.inProgress > 0)
     })
     // 交期近的在前 —— 封顶砍掉的永远是最不急的那几张。
     .sort((a, b) =>

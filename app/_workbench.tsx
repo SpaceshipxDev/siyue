@@ -14,6 +14,7 @@ import {
   bigJobReason,
   isBigJob,
   rowIsDownstreamOf,
+  rowIsLiveForProgramming,
   rowIsMineAtStage,
   rowIsUpstreamOfStage,
   rowMatchesProductionQuery,
@@ -31,6 +32,7 @@ import { TypeChip, useOptimisticJobType } from './_type_chip'
 import { SearchInput } from './_search'
 import { BRAND } from '@/lib/brand'
 import { usePersistentState } from './_persist'
+import { StationSummary } from './_station_summary'
 
 // Production user's home view at /?stage=<theirs>. The 16-column master grid
 // is the wrong shape for a worker who only acts on ONE column; at 50 jobs/
@@ -150,16 +152,25 @@ function isJobNoOnlySearch(role: Role, defaultStage?: Stage): boolean {
 }
 
 export function StationWorkbench({
-  rows,
+  rows: allRows,
   stage,
   role,
   defaultStage,
+  summary,
 }: {
   rows: MasterRow[]
   stage: Stage
   role: Role
   defaultStage?: Stage
+  /** 给了就在表上面画工段那一条 (在此 / 今日 / 逾期), 数按这里的单子算 ——
+   *  编程看板滤掉了出货、暂停那些, 顶上的数得跟着。 */
+  summary?: { avgMinutes: number | null; wipCny?: number }
 }) {
+  // 编程只看还在产的单 (lib/master rowIsLiveForProgramming)。
+  const rows = useMemo(
+    () => (stage === '编程' ? allRows.filter(rowIsLiveForProgramming) : allRows),
+    [allRows, stage],
+  )
   // Filter state persists per station so the worker's choice of 工号 / date
   // range / tab survives the trip into /jobs/[id] and back. Each station gets
   // its own key — commerce drilling between stations keeps each context's
@@ -282,8 +293,28 @@ export function StationWorkbench({
 
   const tabRows = tab === 'mine' ? mineRows : tab === 'upstream' ? upstreamRows : doneRows
 
+  // 工段那一条的数 —— 不管搜索和日期, 只看这个看板上「在此」的全部。
+  const stationCounts = useMemo(() => {
+    if (!summary) return null
+    const here = rows.filter((r) => rowIsMineAtStage(r, stage))
+    return {
+      here: here.length,
+      dueToday: here.filter((r) => dueState(r.effectiveDueDate) === 'today').length,
+      overdue: here.filter((r) => dueState(r.effectiveDueDate) === 'overdue').length,
+    }
+  }, [rows, stage, summary])
+
   return (
     <>
+      {summary && stationCounts && (
+        <StationSummary
+          here={stationCounts.here}
+          dueToday={stationCounts.dueToday}
+          overdue={stationCounts.overdue}
+          avgMinutes={summary.avgMinutes}
+          wipCny={summary.wipCny}
+        />
+      )}
       <div className="mb-5 flex flex-wrap items-baseline gap-x-6 gap-y-3">
         <SearchInput
           q={q}

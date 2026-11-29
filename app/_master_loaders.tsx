@@ -275,6 +275,8 @@ export function StationWorkbenchLoader(props: {
   stage: Stage
   role: Role
   defaultStage?: Stage
+  /** 工段那一条由看板自己画 (数跟着看板上的单子) —— 见 StationWorkbench。 */
+  summary?: { avgMinutes: number | null; wipCny?: number }
 }) {
   const { state, reload } = useMasterRows()
   if (state.status === 'loading') return <BoardSkeleton />

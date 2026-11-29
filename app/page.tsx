@@ -335,7 +335,8 @@ export default async function MasterBoard(
           />
         ) : null}
 
-        {summaryStage && (
+        {/* 编程看板只看还在产的单, 工段那一条由看板自己按同一批单子算 (见下)。 */}
+        {summaryStage && !(summaryStage === '编程' && !useMasterSheet) && (
           <StationSummary
             here={aggregates.byStage[summaryStage]?.here ?? 0}
             dueToday={aggregates.byStage[summaryStage]?.dueToday ?? 0}
@@ -360,6 +361,11 @@ export default async function MasterBoard(
             stage={stageFilter!}
             role={user.role}
             defaultStage={user.defaultStage}
+            summary={
+              stageFilter === '编程'
+                ? { avgMinutes: stageFlowMinutes.get('编程') ?? null, wipCny: wipForStation }
+                : undefined
+            }
           />
         )}
 
