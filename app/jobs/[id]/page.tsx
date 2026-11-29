@@ -28,9 +28,6 @@ import { ensureVendorPortalTokens, getJob, getVendors } from '@/lib/db'
 import { logJobView } from '@/lib/access-log'
 import { shanghaiDay, today } from '@/lib/today'
 import { getContractFiles } from '@/lib/contract-file'
-import { getDrawingFiles } from '@/lib/drawing-file'
-import { getNcPrograms } from '@/lib/nc-program-store'
-import { findReusable, reuseKey, type NcProgram } from '@/lib/nc-program'
 import { BRAND } from '@/lib/brand'
 import {
   canCreatePartRow,
@@ -44,8 +41,6 @@ import {
   canTransferOutsource,
   canCancelTransferOutsource,
   canRenameUploadedJob,
-  canUploadDrawing,
-  canWriteNcProgram,
   canSeeCustomerData,
   canSeeMoney,
   canWriteCommSheet,
@@ -113,7 +108,6 @@ import { PartDrawingChange } from '@/app/_part_drawing_change'
 import { PartTransfer } from './_part_transfer'
 import { ShippingComposerButton } from '@/app/_shipping'
 import { ShipmentHistoryButton } from '@/app/_shipment_history'
-import { ProgrammingTab } from '@/app/_programming'
 import { JobTypeEditor } from '@/app/_type_chip'
 import { DeletePartButton } from './_part_delete'
 import { DeleteOrderButton } from './_job_delete'
@@ -147,21 +141,17 @@ export default async function JobDetail(props: PageProps<'/jobs/[id]'>) {
   // load (the caiwu tab must add zero latency to the floor's hot path). The
   // 开票/回款 state is lazy-loaded by JobMoneyEditor itself, so it never touches
   // the server critical path at all.
-  // 图纸和程序单跟工单快照一起并行取 —— 编程那一页是全厂都看得到的一栏, 不
-  // 能给它加一次串行的往返。
+  // 编程那一栏 (图纸、程序单) 2026-11-29 关掉了 (于海伟: 一直没用过), 那两
+  // 份也不再取。
   const [
     rawJob,
     fetchedVendors,
     contractFiles,
-    drawingFiles,
-    allPrograms,
     incomingLinks,
   ] = await Promise.all([
       getJob(id),
       getVendors(),
       showMoney ? getContractFiles(id) : Promise.resolve([]),
-      getDrawingFiles(id),
-      getNcPrograms(),
       // 检验判不良时选了「外协」的那几格 —— 弹窗打开时要记得是外协。
       getInspectionLinks(id).catch(() => new Set<string>()),
     ])
@@ -331,46 +321,14 @@ export default async function JobDetail(props: PageProps<'/jobs/[id]'>) {
   ).length
   // 编程 — 图纸进来、程序出去的那一栏。全厂可见: 编程员是生产账号, 操机也要
   // 照着程序单调程序。编程站的账号一进来就落在这一栏 (排在最前)。
-  const jobPrograms = allPrograms.filter((p) => p.jobId === job.id)
-  const programsByPart = new Map<string, NcProgram[]>()
-  for (const p of jobPrograms) {
-    programsByPart.set(p.componentId, [
-      ...(programsByPart.get(p.componentId) ?? []),
-      p,
-    ])
-  }
-  const drawnParts = new Set(drawingFiles.map((d) => d.componentId))
-  const partsMissingDrawing = job.components.filter(
-    (c) => !drawnParts.has(c.id),
-  ).length
-  // "这个件以前编过" —— 只对还没出程序的零件去找, 已经有程序的不用提示。
-  const programReuse: Record<string, NcProgram[]> = {}
-  for (const c of job.components) {
-    if ((programsByPart.get(c.id) ?? []).length > 0) continue
-    const hits = findReusable(
-      allPrograms,
-      reuseKey({ name: c.name, partNo: c.partNo }),
-      job.id,
-    )
-    if (hits.length > 0) programReuse[c.id] = hits
-  }
-  const isProgrammer = user.defaultStage === '编程'
-  const programmingTab = {
-    key: 'programming',
-    label: '编程',
-    badge: partsMissingDrawing > 0 ? String(partsMissingDrawing) : undefined,
-    alarm: partsMissingDrawing > 0,
-  }
   // 七项那张沟通单 2026-10-15 取消了 (于海伟)。填过的还存着 (lib/comm-sheet-store)。
   // 现在挂在「零件」后面的是工单分析沟通确认单 (lib/comm-order) —— 原来顶上单
   // 独一个「沟通单」页, 2026-10-20 于海伟要挪进每张工单: 表格手填、导入 Excel
   // 两种都在这一栏里。
   // 两张表 (工单分析 + 出差) 一共记了几次。
   const commRounds = (commOrder?.rows.length ?? 0) + (commOrder?.trips.length ?? 0)
-  // 编程那一栏只留给编程账号 (他们头一栏就是它) —— 别的账号工单上关掉 (于海
-  // 伟 2026-11-29)。
+  // 编程那一栏关掉了, 编程账号也一样 (于海伟 2026-11-29: 一直没用过)。
   const jobTabs = [
-    ...(isProgrammer ? [programmingTab] : []),
     { key: 'parts', label: '零件' },
     { key: 'comm', label: '沟通', badge: commRounds > 0 ? String(commRounds) : undefined },
     ...(canManageOutsource(user)
@@ -1255,33 +1213,6 @@ export default async function JobDetail(props: PageProps<'/jobs/[id]'>) {
             />
           </div>
 
-          {/* 编程 — 图纸 (三维/二维) 和程序单。编程员在这一栏里读齐做程序要
-              的东西, 出完程序给操机看。 */}
-          {isProgrammer && (
-          <div data-jobtab="programming" hidden>
-            <ProgrammingTab
-              jobId={job.id}
-              dueDate={job.dueDate}
-              parts={job.components.map((c, i) => ({
-                componentId: c.id,
-                seq: c.seqLabel || String(i + 1).padStart(2, '0'),
-                name: c.name,
-                qty: c.qty,
-                partNo: c.partNo,
-                material: c.material,
-                process: c.process,
-                surfaceTreatment: c.surfaceTreatment,
-                notes: c.notes,
-                imageUrl: c.imageUrl,
-              }))}
-              initialDrawings={drawingFiles}
-              initialPrograms={jobPrograms}
-              reuse={programReuse}
-              canUpload={canUploadDrawing(user)}
-              canWrite={canWriteNcProgram(user)}
-            />
-          </div>
-          )}
 
           {canManageOutsource(user) && (
             <div data-jobtab="waixie" hidden>
