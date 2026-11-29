@@ -253,7 +253,8 @@ export function PlanBoard({
 
   const inp =
     'h-9 rounded-[2px] border border-[var(--color-border)] bg-[var(--color-bg)] px-2.5 text-[13px] text-[var(--color-ink)] outline-none placeholder:text-[var(--color-ink-4)] focus:border-[var(--color-border-strong)]'
-  const COLS = 'grid-cols-[104px_52px_160px_64px_76px_minmax(0,1.3fr)_76px_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)_28px]'
+  // 责任人、预计完成 (于海伟 2026-11-29) 跟在操作人员、需求完成后面。
+  const COLS = 'grid-cols-[104px_52px_150px_60px_72px_minmax(0,1.2fr)_72px_76px_88px_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)_28px]'
   const extraLabel = isProg ? '序列号' : stage === '外协' ? '外协厂' : '机台号'
   const chipCls = (on: boolean) =>
     `pb-1 text-[14px] ${
@@ -478,7 +479,9 @@ export function PlanBoard({
             {stageFilter === '编程' ? '序列号' : stageFilter === '外协' ? '外协厂' : stageFilter ? '机台号' : '序列号 / 机台'}
           </span>
           <span className="label">操作人员</span>
+          <span className="label">责任人</span>
           <span className="label">需求完成</span>
+          <span className="label">预计完成</span>
           <span className="label">完成时间</span>
           <span className="label">备注说明</span>
           <span className="label">未完成原因</span>
@@ -555,6 +558,12 @@ export function PlanBoard({
                   onSave={(v) => patch(r.id, rowProg ? { seq: v } : { machine: v })}
                 />
                 <Workers value={r.workers} names={names} sides={!rowProg} onChange={(w) => patch(r.id, { workers: w })} />
+                <EditableText
+                  value={r.owner}
+                  placeholder="—"
+                  className="text-[12.5px] text-[var(--color-ink)]"
+                  onSave={(v) => patch(r.id, { owner: v })}
+                />
                 <input
                   key={r.due ?? ''}
                   type="time"
@@ -570,6 +579,12 @@ export function PlanBoard({
                       ? 'font-semibold text-[var(--color-overdue)]'
                       : 'text-[var(--color-ink-2)]'
                   }`}
+                />
+                <EditableText
+                  value={r.eta}
+                  placeholder={done ? '—' : '预计几点…'}
+                  className="text-[12.5px] text-[var(--color-ink-2)]"
+                  onSave={(v) => patch(r.id, { eta: v })}
                 />
                 <div className="flex min-w-0 flex-col gap-0.5">
                   <EditableText
@@ -663,7 +678,7 @@ async function exportPlan(
     const list = rows.filter((r) => g.stages.includes(r.stage))
     if (list.length === 0) continue
     const st = g.stages[0]
-    const head = ['日期', '工序', '工单号', '商务', st === '编程' ? '序列号' : st === '外协' ? '外协厂' : '机台号', '操作人员', '需求完成', '完成情况', '备注说明', '未完成原因']
+    const head = ['日期', '工序', '工单号', '商务', st === '编程' ? '序列号' : st === '外协' ? '外协厂' : '机台号', '操作人员', '责任人', '需求完成', '预计完成', '完成情况', '备注说明', '未完成原因']
     const body = list.map((r) => [
       r.date,
       r.stage,
@@ -671,7 +686,9 @@ async function exportPlan(
       bizOf[r.jobNo.trim().toLowerCase()] ?? '',
       (st === '编程' ? r.seq : r.machine) ?? '',
       r.workers.map((w) => (w.side ? `${w.name}(${w.side})` : w.name)).join('、'),
+      r.owner ?? '',
       r.due ?? '',
+      r.eta ?? '',
       status(r),
       [jobNoteOf[r.jobNo.trim().toLowerCase()], r.note].filter(Boolean).join('\n'),
       r.reason ?? '',
