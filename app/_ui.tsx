@@ -43,11 +43,12 @@ type Tab = { key: TabKey; label: string; href: string }
 // EVERY role now carries the stage row (scoped floor accounts included):
 // one universal nav, your own station highlighted, the rest of the factory
 // one click away.
-// 计划 —— 商务、工程之外, 编程的程江华也排计划 (lib/auth canEditPlan, 那边按
-// 账号认; 这里只管导航上露不露这一格, 只拿得到名字)。
-const PLAN_EXTRA_NAMES = ['程江华']
-// 笔记 —— 商务、工程之外按账号名开给的 (lib/auth NOTES_EXTRA_NAMES, 两边一起改)。
-const NOTES_EXTRA_NAMES = ['采购人事']
+// 笔记、计划 —— 所有账号都开通 (于海伟 2026-11-29, lib/auth canUseNotes /
+// canEditPlan), 每一份导航上都有这两格。
+const NOTES_PLAN: Tab[] = [
+  { key: '笔记', label: '笔记', href: '/notes' },
+  { key: '计划', label: '计划', href: '/plan' },
+]
 
 function tabsForRole(
   role: Role,
@@ -136,18 +137,14 @@ function tabsForRole(
     if (defaultStage === '质量') {
       return [
         { key: '工单', label: '全部', href: '/' },
+        ...NOTES_PLAN,
         ...officeQuality(stageTabs()),
         { key: '退货', label: '退货', href: '/returns' },
       ]
     }
     return [
       { key: '工单', label: '全部', href: '/' },
-      ...(NOTES_EXTRA_NAMES.includes(userName)
-        ? [{ key: '笔记' as TabKey, label: '笔记', href: '/notes' }]
-        : []),
-      ...(PLAN_EXTRA_NAMES.includes(userName)
-        ? [{ key: '计划' as TabKey, label: '计划', href: '/plan' }]
-        : []),
+      ...NOTES_PLAN,
       ...programmingDesk(stageTabs()),
       { key: '采购', label: '采购', href: '/procurement' },
       { key: '仓库', label: '仓库', href: '/warehouse' },
@@ -237,10 +234,8 @@ export function TopBar({
           {/* 报工人 — 一个账号两个人用的时候, 各自设一下名字, 报工统计才分得
               开 (app/_reporter)。商务不报工, 所以只给生产账号看。 */}
           {!isCommerce && <ReporterChip accountName={userName} />}
-          {/* 待办 — 笔记里自己还没完成的事项 (商务 + 工程, 同 canUseNotes)。 */}
-          {(isCommerce || defaultStage === '工程' || NOTES_EXTRA_NAMES.includes(userName)) && (
-            <NotesTodoChip />
-          )}
+          {/* 待办 — 笔记里自己还没完成的事项 (笔记所有账号都有, 同 canUseNotes)。 */}
+          <NotesTodoChip />
           <span className="label mono text-[var(--color-ink)]">{userName}</span>
           <LogoutButton name={userName} />
           <span className="label">今日 · {today()}</span>

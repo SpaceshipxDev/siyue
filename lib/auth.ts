@@ -702,19 +702,10 @@ export function canSeeFactoryPulse(s: Scope): boolean {
   return s.role === 'commerce' || s.defaultStage === '工程'
 }
 
-// 计划 (/plan) —— 谁来排: 商务、工程, 加上编程的程江华 (于海伟 2026-10-13 定)。
-// 编程的活最先排, 排编程的人自己最清楚哪张单先编。名单制, 加人 = 加一行。
-const PLAN_EDITOR_USER_IDS = new Set<string>([
-  'u-mpc3rcje-6987yo', // 程江华 — 编程
-])
-export const PLAN_EDITOR_NAMES = ['程江华'] as const
-
-export function canEditPlan(u: AuthUser): boolean {
-  return (
-    canSeeFactoryPulse(u) ||
-    PLAN_EDITOR_USER_IDS.has(u.id) ||
-    (PLAN_EDITOR_NAMES as readonly string[]).includes(u.name)
-  )
+// 计划 (/plan) —— 于海伟 2026-11-29: 所有账号都开通, 车间每个账号都能看、能
+// 填 (以前是商务、工程加编程的程江华)。登录了就行。
+export function canEditPlan(_u: AuthUser): boolean {
+  return true
 }
 
 export async function requirePulseViewer(): Promise<AuthUser> {
@@ -731,20 +722,10 @@ export async function requireProductionOrderExporter(): Promise<AuthUser> {
   redirect(landingPathFor(u))
 }
 
-// 笔记 — born as the boss's scratchpad, and it stuck: the whole commerce
-// office writes in it. 工程 gets it too (same commerce+工程 pair as 现场/
-// 交接/外协 — the 工程 head runs the floor and keeps the same kind of
-// running notes the boss does). Notes stay per-author regardless.
-// 另外按账号名开给的 (于海伟 2026-11-15: 采购人事)。顶栏 app/_ui 那边有一份
-// 同样的名单, 改这里记得一起改。
-export const NOTES_EXTRA_NAMES = ['采购人事']
-
-export function canUseNotes(s: Scope & { name?: string }): boolean {
-  return (
-    s.role === 'commerce' ||
-    s.defaultStage === '工程' ||
-    (s.name !== undefined && NOTES_EXTRA_NAMES.includes(s.name))
-  )
+// 笔记 —— 于海伟 2026-11-29: 所有账号都开通。笔记是各记各的, 谁也看不到别人
+// 的, 所以开给谁都不漏东西。登录了就行。
+export function canUseNotes(_s: Scope & { name?: string }): boolean {
+  return true
 }
 
 export async function requireNotesUser(): Promise<AuthUser> {
