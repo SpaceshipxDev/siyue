@@ -367,11 +367,12 @@ export default async function JobDetail(props: PageProps<'/jobs/[id]'>) {
   // 两种都在这一栏里。
   // 两张表 (工单分析 + 出差) 一共记了几次。
   const commRounds = (commOrder?.rows.length ?? 0) + (commOrder?.trips.length ?? 0)
+  // 编程那一栏只留给编程账号 (他们头一栏就是它) —— 别的账号工单上关掉 (于海
+  // 伟 2026-11-29)。
   const jobTabs = [
     ...(isProgrammer ? [programmingTab] : []),
     { key: 'parts', label: '零件' },
     { key: 'comm', label: '沟通', badge: commRounds > 0 ? String(commRounds) : undefined },
-    ...(isProgrammer ? [] : [programmingTab]),
     ...(canManageOutsource(user)
       ? [
           {
@@ -1256,6 +1257,7 @@ export default async function JobDetail(props: PageProps<'/jobs/[id]'>) {
 
           {/* 编程 — 图纸 (三维/二维) 和程序单。编程员在这一栏里读齐做程序要
               的东西, 出完程序给操机看。 */}
+          {isProgrammer && (
           <div data-jobtab="programming" hidden>
             <ProgrammingTab
               jobId={job.id}
@@ -1279,6 +1281,7 @@ export default async function JobDetail(props: PageProps<'/jobs/[id]'>) {
               canWrite={canWriteNcProgram(user)}
             />
           </div>
+          )}
 
           {canManageOutsource(user) && (
             <div data-jobtab="waixie" hidden>
