@@ -14,7 +14,7 @@ import {
   getOrderMoneyLightByJob,
   getStageFlowMinutes,
 } from '@/lib/db'
-import { requireUser, canDeleteJob, canExportJobs, canSeeFactoryPulse, canSeeHandledValue, canSeeMoney, canSeeReport, canSeeOrderLedger, stageScopeFor, canUndoFinishedStage } from '@/lib/auth'
+import { requireUser, canDeleteJob, canExportJobs, canSeeFactoryPulse, canSeeHandledValue, canSeeOwnHandledValue, canSeeMoney, canSeeReport, canSeeOrderLedger, stageScopeFor, canUndoFinishedStage } from '@/lib/auth'
 import { StageScopeProvider } from './_stage_scope'
 import { logBoardView } from '@/lib/access-log'
 import { scrubMasterRow } from '@/lib/dto'
@@ -289,6 +289,7 @@ export default async function MasterBoard(
             stats={selfStats}
             todayStr={today()}
             showRate={canSeeHandledValue(user)}
+            showValue={canSeeOwnHandledValue(user)}
           />
         )}
 

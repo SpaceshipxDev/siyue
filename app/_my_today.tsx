@@ -16,10 +16,13 @@ export function MyToday({
   stats,
   todayStr,
   showRate = false,
+  showValue = true,
 }: {
   name: string
   stats: WorkerSelfStats
   todayStr: string
+  /** 「今日经手」那个金额 —— 编程、操机的账号不显示 (lib/auth canSeeOwnHandledValue)。 */
+  showValue?: boolean
   /** 「按5%」那几个字 —— 只有老板和于海伟看得到 (lib/auth canSeeHandledValue)。 */
   showRate?: boolean
 }) {
@@ -49,12 +52,14 @@ export function MyToday({
           value={nf.format(stats.todayFinishes)}
           aside={`${nf.format(stats.todayPieces)} 件次`}
         />
-        <Stat
-          label={showRate ? '今日经手（按5%）' : '今日经手'}
-          value={formatCny(stats.todayValueCny)}
-          aside={stats.todayUnpriced > 0 ? `${stats.todayUnpriced} 未定价` : undefined}
-          warnAside
-        />
+        {showValue && (
+          <Stat
+            label={showRate ? '今日经手（按5%）' : '今日经手'}
+            value={formatCny(stats.todayValueCny)}
+            aside={stats.todayUnpriced > 0 ? `${stats.todayUnpriced} 未定价` : undefined}
+            warnAside
+          />
+        )}
         <Stat
           label="本周完成"
           value={nf.format(stats.weekFinishes)}

@@ -362,6 +362,14 @@ export function canSeeHandledValue(u: AuthUser): boolean {
   return JOB_EXPORT_USER_IDS.has(u.id) || isAdminUser(u.id)
 }
 
+// 自己账号上的报工金额 (首页「今日产出」那张卡的「今日经手」) —— 编程、操机
+// 的账号一律不显示 (于海伟 2026-11-30: 所有编程人员、所有操机人员报工价格不
+// 体现)。件数照旧。
+const NO_OWN_VALUE_STAGES: readonly string[] = ['编程', '操机']
+export function canSeeOwnHandledValue(u: AuthUser): boolean {
+  return !(u.role === 'production' && !!u.defaultStage && NO_OWN_VALUE_STAGES.includes(u.defaultStage))
+}
+
 // 报表 (/report) 上的经手金额 —— 屏幕和导出。商务都看; 于海伟的工程号也看 (于
 // 海伟 2026-11-06: 导出的报工汇总表没有金额)。订单金额照旧只给商务 (canSeeMoney)。
 export function canSeeReportValue(u: AuthUser): boolean {
