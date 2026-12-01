@@ -7,6 +7,7 @@ import { getPersonSplits, getWorkSplits, workSplitKey, type WorkShare } from './
 import { applyFamilyValues, getFamilyJobIds, getQualityNames, PROGRAMMING_QTY_CAP } from './part-family'
 import { getValueEdits } from './report-value'
 import { getGroupMembers } from './report-group'
+import { sharedRead } from './shared-read'
 
 // Read shapes for the /pulse (现场) surface. Hits the views from
 // migration 0019_pulse_views.sql — nothing here computes; the SQL does.
@@ -912,9 +913,15 @@ export async function getWorkerSelfStats(
   const t = today()
   const week = shanghaiWindow(t, 'week')
   const dayWindow = shanghaiWindow(t, 'day')
+  // 全厂今天 / 本周的报工汇总对每个人都一样 —— 车间每个账号打开首页都要,
+  // 同时来的一起等、十秒内共用, 一有报工就重算 (于海伟 2026-12-01: 系统慢)。
+  const output = (w: { from: string; to: string }) =>
+    sharedRead(`worker-output:${w.from}:${w.to}`, 10_000, () => getWorkerOutput(w), {
+      followWrites: true,
+    })
   const [dayRows, weekRows, listed] = await Promise.all([
-    getWorkerOutput(dayWindow),
-    getWorkerOutput(week),
+    output(dayWindow),
+    output(week),
     groupUserId ? getGroupMembers(groupUserId).catch(() => []) : Promise.resolve([]),
   ])
   const members = listed.filter((n) => n !== actorName)
@@ -955,8 +962,35 @@ async function personGroupDelta(
   inGroup: (name: string) => boolean,
 ): Promise<{ pieces: number; valueCny: number }> {
   const out = { pieces: 0, valueCny: 0 }
-  const entries = await getPersonSplits()
-  if (entries.length === 0) return out
+  // 这一段对谁都一样, 首页每次刷新都要 —— 同时来的一起等, 十秒内共用, 一有写
+  // 就重算 (lib/shared-read)。
+  const events = await sharedRead(
+    `person-events:${window.from}`,
+    10_000,
+    () => loadPersonEvents(window),
+    { followWrites: true },
+  )
+  for (const e of events) {
+    const presserIn = inGroup(e.actor)
+    for (const sh of e.shares) {
+      if (presserIn === inGroup(sh.name)) continue
+      const sign = presserIn ? -1 : 1
+      out.pieces += sign * sh.qty
+      out.valueCny += sign * sh.qty * e.per
+    }
+  }
+  return out
+}
+
+type PersonEvent = { actor: string; per: number; shares: { name: string; qty: number }[] }
+
+// 这段时间里完成的、选过人的那几条 —— 按 ✓ 的是谁、每件多少钱、各人几件。
+// 只查这段时间里报过的那几个零件: 全部个人报工有上千条, 以前每次刷新首页都整
+// 份拿去库里一批一批查, 系统就慢了 (于海伟 2026-12-01)。
+async function loadPersonEvents(window: { from: string; to: string }): Promise<PersonEvent[]> {
+  const inWindow = (at?: string) => !!at && at >= window.from && at < window.to
+  const entries = (await getPersonSplits()).filter((e) => e.shares.some((sh) => inWindow(sh.at)))
+  if (entries.length === 0) return []
   // 零件::工序 → 各人几件 (小步折成那一道的一半)。
   const byKey = new Map<string, { name: string; qty: number }[]>()
   for (const e of entries) {
@@ -982,18 +1016,16 @@ async function personGroupDelta(
     return (r.data ?? []) as AnyRow[]
   })
   await applyFamilyValues(rows)
+  const out: PersonEvent[] = []
   for (const e of rows) {
     const shares = byKey.get(workSplitKey(e.part_id as string, e.stage as string))
     if (!shares) continue
     const partQty = Number(e.part_qty ?? 0)
-    const per = partQty > 0 ? Number(e.value_cny ?? 0) / partQty : 0
-    const presserIn = inGroup(((e.actor_name as string | null) ?? '').trim())
-    for (const sh of shares) {
-      if (presserIn === inGroup(sh.name)) continue
-      const sign = presserIn ? -1 : 1
-      out.pieces += sign * sh.qty
-      out.valueCny += sign * sh.qty * per
-    }
+    out.push({
+      actor: ((e.actor_name as string | null) ?? '').trim(),
+      per: partQty > 0 ? Number(e.value_cny ?? 0) / partQty : 0,
+      shares,
+    })
   }
   return out
 }
