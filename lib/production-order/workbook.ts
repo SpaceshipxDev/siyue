@@ -1,6 +1,6 @@
 import 'server-only'
 import ExcelJS from 'exceljs'
-import type { Job } from '@/lib/data'
+import { jobIntakeDate, type Job, type PlanKey } from '@/lib/data'
 import type { ImageSource } from '@/lib/pdf/images'
 
 // 越侬生产单 → editable .xlsx, rebuilt from the order we already store so
@@ -56,6 +56,38 @@ const ALL_BORDERS = { top: THIN, left: THIN, bottom: THIN, right: THIN }
 // Chinese production docs render in 宋体 (SimSun) — WPS/Excel's CJK default.
 // Pin it so the export looks native rather than falling back to Calibri.
 const FONT = '宋体'
+
+// 各工序计划完工 (于海伟 2026-12-03) —— 表头下面两行: 工序名一行, 日子一行。
+// 分法照厂里那张派单; 日子是工程在工单「零件进度」顶上那一行排的计划交期
+// (job.stagePlan), 一组里几道工序取最晚的那天。商务那一格是接单那天 (工号里
+// 的日子)。没排的空着, 打出来手写。列跨度对着下面零件表的 10 列。
+const PLAN_GROUPS: { label: string; keys: PlanKey[]; from: number; to: number }[] = [
+  { label: '商务', keys: [], from: 1, to: 2 },
+  { label: '工程', keys: ['工程'], from: 3, to: 3 },
+  { label: '编程，操机', keys: ['编程', '操机', '车铣'], from: 4, to: 4 },
+  { label: '外协加工', keys: ['外协'], from: 5, to: 6 },
+  { label: '手工', keys: ['手工'], from: 7, to: 8 },
+  { label: '打磨喷漆', keys: ['打磨', '喷漆', '丝印'], from: 9, to: 9 },
+  { label: '外协表处', keys: ['表处'], from: 10, to: 10 },
+]
+
+// 2026-12-03 → "12.03"; 带钟点的 2026-12-03T15:00 → "12.03 15:00"。
+function planLabel(v: string | undefined): string {
+  if (!v || !/^\d{4}-\d{2}-\d{2}/.test(v)) return ''
+  const day = `${Number(v.slice(5, 7))}.${v.slice(8, 10)}`
+  return v.length > 10 ? `${day} ${v.slice(11, 16)}` : day
+}
+
+function groupDate(job: Job, keys: PlanKey[]): string {
+  if (keys.length === 0) return planLabel(jobIntakeDate(job))
+  const plan = job.stagePlan ?? {}
+  const latest = keys
+    .map((k) => plan[k])
+    .filter((v): v is string => !!v)
+    .sort()
+    .pop()
+  return planLabel(latest)
+}
 
 function extFor(src: ImageSource): 'png' | 'jpeg' {
   return src.format === 'jpg' ? 'jpeg' : 'png'
@@ -143,8 +175,25 @@ export async function buildProductionOrderWorkbook(
     }
   }
 
-  // ── Column headers (row 5) ───────────────────────────────────────────
-  const headerRow = ws.getRow(5)
+  // ── 各工序计划完工 (rows 5–6) ─────────────────────────────────────────
+  for (const [r, text] of [
+    [5, (g: (typeof PLAN_GROUPS)[number]) => g.label],
+    [6, (g: (typeof PLAN_GROUPS)[number]) => groupDate(job, g.keys)],
+  ] as const) {
+    for (const g of PLAN_GROUPS) {
+      if (g.to > g.from) ws.mergeCells(r, g.from, r, g.to)
+      const cell = ws.getCell(r, g.from)
+      cell.value = text(g)
+      cell.font = { name: FONT, size: r === 5 ? 15 : 14, bold: r === 5 }
+      cell.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true }
+      cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF2F2F2' } }
+    }
+    for (let col = 1; col <= HEADERS.length; col++) ws.getRow(r).getCell(col).border = ALL_BORDERS
+    ws.getRow(r).height = r === 5 ? 30 : 34
+  }
+
+  // ── Column headers (row 7) ───────────────────────────────────────────
+  const headerRow = ws.getRow(7)
   HEADERS.forEach((label, i) => {
     const cell = headerRow.getCell(i + 1)
     cell.value = label
@@ -154,9 +203,9 @@ export async function buildProductionOrderWorkbook(
   })
   headerRow.height = 24
 
-  // ── Part rows (row 6+) ───────────────────────────────────────────────
+  // ── Part rows (row 8+) ───────────────────────────────────────────────
   job.components.forEach((c, i) => {
-    const rowNum = 6 + i
+    const rowNum = 8 + i
     const row = ws.getRow(rowNum)
     row.height = PART_ROW_HEIGHT
 
