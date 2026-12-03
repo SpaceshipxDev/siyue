@@ -5111,10 +5111,17 @@ export async function prepareShipping(
     // Stage rollup: new cumulative per touched part, then map to 出货 status.
     // Untouched parts keep whatever state they had — direct cell clicks on
     // 出货 (legacy workbench path) aren't blown away by a fresh batch.
+    //
+    // 工单上开的出货单只是一张纸 (于海伟 2026-12-03): 打出货单不再顺手把出货
+    // 格子点完、不结外协 —— 以前一打完单整张工单就算已出货, 后补的工序没法点。
+    // 出货格子照旧由出货的人在看板上点; 点的时候这张单已经记着这几件, 不会再
+    // 多开一张 (syncAutoShipments 把手开的单算在里面)。返工补发 (returnId) 照
+    // 旧: 退货台靠出货格子知道补发完没有。
+    const touchStages = !!opts?.returnId
     const stageUpdates: PartStageRow[] = []
     const fullyShippedPartIds: string[] = []
     const date = todayMMDD()
-    for (const [partId, delta] of deltas) {
+    for (const [partId, delta] of touchStages ? deltas : new Map<string, number>()) {
       const part = snap.idx.partById.get(partId)
       if (!part) continue
       const row = snap.idx.stageByPartStage.get(stageKey(partId, '出货'))
