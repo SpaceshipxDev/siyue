@@ -8,7 +8,7 @@ import { withBase } from '@/lib/base-path'
 import { proxiedStorageUrl } from '@/lib/storage-url'
 import { usePasteImage } from '@/app/_paste_image'
 import { PhotoViewer } from '@/app/_photo_viewer'
-import { mutate, MUTATED_EVENT } from '@/lib/mutate'
+import { mutate } from '@/lib/mutate'
 import { showToast } from '@/app/_toast'
 import { EditableText } from '@/app/_editable'
 import type { CanteenPatch, CanteenRow } from '@/lib/canteen'
@@ -363,43 +363,46 @@ function AddRow({ todayStr, month }: { todayStr: string; month: string }) {
       }
     })
   }
-  // 认凭证 —— 传一张小票 (或者鼠标停在这一栏上 Ctrl+V 贴截图), 机器先列出来。
+  // 认凭证 —— 传一张小票 (或者鼠标停在这一栏上 Ctrl+V 贴截图), 认出来直接生
+  // 成一笔一笔的清单记进账里, 凭证挂在每一笔上 (于海伟 2026-12-04: 自动识别后
+  // 生成清单)。认错的在下面表上点着改、删。
+  const router = useRouter()
   const box = useRef<HTMLDivElement>(null)
   const scanPick = useRef<HTMLInputElement>(null)
   const [scanning, setScanning] = useState(false)
-  const [scan, setScan] = useState<{ file: File; date: string; items: ScanDraft[] } | null>(null)
   const startScan = async (file: File) => {
     setError(null)
     setScanning(true)
     try {
       const fd = new FormData()
       fd.append('file', file, file.name || '凭证.png')
-      fd.append('mode', 'read')
+      fd.append('date', date)
       const res = await fetch(withBase('/api/canteen-scan'), { method: 'POST', body: fd })
       const d = (await res.json().catch(() => ({}))) as {
         ok?: boolean
         error?: string
-        date?: string | null
-        items?: { item: string; qty: number | null; unit: string | null; unitPrice: number | null; amountCny: number | null }[]
+        count?: number
+        date?: string
+        skipped?: number
+        totalCny?: number
       }
       if (!d.ok) throw new Error(d.error ?? '识别不出来')
-      const items = (d.items ?? []).map((x, i) => ({
-        key: i,
-        item: x.item,
-        qty: x.qty === null ? '' : String(x.qty),
-        unit: x.unit ?? '',
-        price: x.unitPrice === null ? '' : String(x.unitPrice),
-        amount: x.amountCny === null ? '' : String(x.amountCny),
-      }))
-      if (items.length === 0) throw new Error('这张凭证上没认出买了什么 —— 换一张清楚点的，或者手记')
-      setScan({ file, date: d.date || date, items })
+      showToast(
+        `认出 ${d.count} 笔，合计 ${formatCny(d.totalCny ?? 0)}` +
+          (d.skipped ? `；${d.skipped} 样没认出金额，没记` : '') +
+          ' · 不对的在表上点着改',
+        'success',
+      )
+      // 小票是别的月份的 —— 跳到那个月, 刚生成的清单就在眼前。
+      if (d.date && !d.date.startsWith(month)) router.push(`/finance?tab=canteen&cm=${d.date.slice(0, 7)}`)
+      else router.refresh()
     } catch (e) {
       setError(e instanceof Error ? e.message : '识别不出来')
     } finally {
       setScanning(false)
     }
   }
-  usePasteImage(box, (f) => void startScan(f), !scanning && !scan)
+  usePasteImage(box, (f) => void startScan(f), !scanning)
 
   const inp =
     'h-9 rounded-[2px] border border-[var(--color-border)] bg-[var(--color-bg)] px-2.5 text-[13px] text-[var(--color-ink)] outline-none placeholder:text-[var(--color-ink-4)] focus:border-[var(--color-border-strong)]'
@@ -452,134 +455,13 @@ function AddRow({ todayStr, month }: { todayStr: string; month: string }) {
           type="button"
           onClick={() => scanPick.current?.click()}
           disabled={scanning}
-          title="传一张小票、收据、送货单，自动列出买了什么；也可以截图后鼠标停在这一栏上 Ctrl+V"
+          title="传一张小票、收据、送货单，自动认出买了什么，直接生成清单记进账里；也可以截图后鼠标停在这一栏上 Ctrl+V"
           className="h-9 shrink-0 rounded-[2px] border border-dashed border-[var(--color-border-strong)] px-3 text-[12.5px] text-[var(--color-ink-2)] hover:border-[var(--color-ink)] hover:text-[var(--color-ink)] disabled:opacity-50"
         >
           {scanning ? '识别中…' : '识别凭证'}
         </button>
       </div>
       {error && <p className="mt-2 text-[12px] text-[var(--color-overdue)]">{error}</p>}
-      {scan && <ScanPanel scan={scan} onChange={setScan} onDone={() => setScan(null)} />}
-    </div>
-  )
-}
-
-type ScanDraft = { key: number; item: string; qty: string; unit: string; price: string; amount: string }
-
-const scanAmount = (d: ScanDraft): number | undefined => {
-  const q = num(d.qty)
-  const p = num(d.price)
-  return q !== undefined && p !== undefined ? Math.round(q * p * 100) / 100 : num(d.amount)
-}
-
-// 认出来的清单 —— 每一格都能改, 不要的 × 掉, 点「记入」一次记进去, 这张凭
-// 证挂在每一笔上。
-function ScanPanel({
-  scan,
-  onChange,
-  onDone,
-}: {
-  scan: { file: File; date: string; items: ScanDraft[] }
-  onChange: (s: { file: File; date: string; items: ScanDraft[] } | null) => void
-  onDone: () => void
-}) {
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState<string | null>(null)
-  const set = (key: number, p: Partial<ScanDraft>) =>
-    onChange({ ...scan, items: scan.items.map((x) => (x.key === key ? { ...x, ...p } : x)) })
-  const ok = scan.items.filter((x) => x.item.trim() && (scanAmount(x) ?? 0) > 0)
-  const total = ok.reduce((s, x) => s + (scanAmount(x) ?? 0), 0)
-  const save = async () => {
-    if (ok.length === 0) return setError('每一行要有品名和金额')
-    setBusy(true)
-    setError(null)
-    try {
-      const fd = new FormData()
-      fd.append('file', scan.file, scan.file.name || '凭证.png')
-      fd.append('mode', 'save')
-      fd.append(
-        'rows',
-        JSON.stringify(
-          ok.map((x) => ({
-            date: scan.date,
-            item: x.item,
-            qty: num(x.qty),
-            unit: x.unit,
-            unitPrice: num(x.price),
-            amountCny: scanAmount(x),
-          })),
-        ),
-      )
-      const res = await fetch(withBase('/api/canteen-scan'), { method: 'POST', body: fd })
-      const d = (await res.json().catch(() => ({}))) as { ok?: boolean; count?: number; error?: string }
-      if (!d.ok) throw new Error(d.error ?? '记不上')
-      showToast(`记入 ${d.count ?? ok.length} 笔`, 'success')
-      onDone()
-      window.dispatchEvent(new Event(MUTATED_EVENT))
-    } catch (e) {
-      setError(e instanceof Error ? e.message : '记不上')
-    } finally {
-      setBusy(false)
-    }
-  }
-  const cell =
-    'h-8 w-full rounded-[2px] border border-[var(--color-border)] bg-[var(--color-bg)] px-2 text-[12.5px] text-[var(--color-ink)] outline-none focus:border-[var(--color-border-strong)]'
-  return (
-    <div className="mt-3 border-t border-[var(--color-border)] pt-3">
-      <div className="mb-2 flex flex-wrap items-center gap-3 text-[12.5px] text-[var(--color-ink-2)]">
-        <span className="font-medium text-[var(--color-ink)]">认出 {scan.items.length} 样</span>
-        <span>日期</span>
-        <input
-          type="date"
-          value={scan.date}
-          onChange={(e) => e.target.value && onChange({ ...scan, date: e.target.value })}
-          className={`${cell} mono w-[140px]`}
-        />
-        <span className="text-[var(--color-ink-4)]">不对的改一改，不要的点 ×</span>
-      </div>
-      <div className="flex flex-col gap-1.5">
-        {scan.items.map((x) => (
-          <div key={x.key} className="grid grid-cols-[minmax(0,1fr)_64px_52px_76px_92px_20px] items-center gap-2">
-            <input value={x.item} onChange={(e) => set(x.key, { item: e.target.value })} placeholder="品名" className={cell} />
-            <input value={x.qty} onChange={(e) => set(x.key, { qty: e.target.value })} placeholder="数量" inputMode="decimal" className={`${cell} mono text-right`} />
-            <input value={x.unit} onChange={(e) => set(x.key, { unit: e.target.value })} placeholder="单位" className={cell} />
-            <input value={x.price} onChange={(e) => set(x.key, { price: e.target.value })} placeholder="单价" inputMode="decimal" className={`${cell} mono text-right`} />
-            <input
-              value={num(x.qty) !== undefined && num(x.price) !== undefined ? String(scanAmount(x) ?? '') : x.amount}
-              onChange={(e) => set(x.key, { amount: e.target.value })}
-              readOnly={num(x.qty) !== undefined && num(x.price) !== undefined}
-              placeholder="金额"
-              inputMode="decimal"
-              className={`${cell} mono text-right`}
-            />
-            <button
-              type="button"
-              onClick={() => onChange({ ...scan, items: scan.items.filter((y) => y.key !== x.key) })}
-              aria-label="不要这一样"
-              className="text-[13px] text-[var(--color-ink-4)] hover:text-[var(--color-overdue)]"
-            >
-              ×
-            </button>
-          </div>
-        ))}
-      </div>
-      <div className="mt-3 flex flex-wrap items-center gap-3">
-        <button
-          type="button"
-          onClick={() => void save()}
-          disabled={busy || ok.length === 0}
-          className="h-9 rounded-[2px] bg-[var(--color-ink)] px-4 text-[13px] font-medium text-[var(--color-surface)] hover:opacity-85 disabled:opacity-50"
-        >
-          {busy ? '记入中…' : `记入 ${ok.length} 笔`}
-        </button>
-        <button type="button" onClick={() => onChange(null)} disabled={busy} className="text-[12.5px] text-[var(--color-ink-3)] hover:text-[var(--color-ink)]">
-          取消
-        </button>
-        <span className="ml-auto text-[12.5px] text-[var(--color-ink-3)]">
-          合计 <span className="mono font-medium text-[var(--color-ink)]">{formatCny(total)}</span>
-        </span>
-        {error && <span className="w-full text-[12px] text-[var(--color-overdue)]">{error}</span>}
-      </div>
     </div>
   )
 }
