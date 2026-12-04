@@ -1,5 +1,7 @@
 import 'server-only'
 import { supabase, STORAGE_BUCKET } from './supabase'
+import { proxiedKeyUrl, storageKeyFromUrl } from './storage-url'
+import type { VoucherFile } from './data'
 
 /*
  * 食堂 (于海伟 2026-12-04) —— 食堂每天买了什么、花了多少, 按日期一笔一行记,
@@ -19,6 +21,8 @@ export type CanteenRow = {
   unitPrice?: number // 单价
   amountCny: number // 金额 —— 数量 × 单价都填了就是它们的乘积, 不然手填
   note?: string // 备注 (在哪儿买的、谁去买的)
+  /** 采购凭证 —— 小票、收据、付款截图 (于海伟 2026-12-04)。图片或 PDF。 */
+  files: VoucherFile[]
   by: string
   at: string
 }
@@ -67,6 +71,23 @@ function clean(v: unknown): CanteenRow | undefined {
     unitPrice: num(r.unitPrice),
     amountCny: num(r.amountCny) ?? 0,
     note: str(r.note) || undefined,
+    files: Array.isArray(r.files)
+      ? (r.files as unknown[]).flatMap((x) => {
+          if (typeof x !== 'object' || x === null) return []
+          const f = x as Record<string, unknown>
+          if (typeof f.id !== 'string' || typeof f.url !== 'string') return []
+          return [
+            {
+              id: f.id,
+              url: f.url,
+              filename: str(f.filename) || '凭证',
+              contentType: str(f.contentType, 80) || undefined,
+              uploadedBy: str(f.uploadedBy, 40) || undefined,
+              createdAt: str(f.createdAt, 40),
+            },
+          ]
+        })
+      : [],
     by: str(r.by, 40),
     at: str(r.at, 40),
   }
@@ -119,7 +140,15 @@ function applyPatch(row: CanteenRow, p: CanteenPatch): void {
 
 export async function addCanteenRow(p: CanteenPatch, by: string): Promise<CanteenRow> {
   const now = new Date().toISOString()
-  const row: CanteenRow = { id: crypto.randomUUID(), date: now.slice(0, 10), item: '', amountCny: 0, by, at: now }
+  const row: CanteenRow = {
+    id: crypto.randomUUID(),
+    date: now.slice(0, 10),
+    item: '',
+    amountCny: 0,
+    files: [],
+    by,
+    at: now,
+  }
   applyPatch(row, p)
   if (!row.item) throw new Error('写一下买的是什么')
   if (!(row.amountCny > 0)) throw new Error('金额要填')
@@ -143,9 +172,79 @@ export async function updateCanteenRow(id: string, p: CanteenPatch, by: string):
 }
 
 export async function deleteCanteenRow(id: string): Promise<void> {
+  const gone = await withLock(async () => {
+    const rows = await read()
+    const hit = rows.find((r) => r.id === id)
+    if (!hit) return undefined
+    await write(rows.filter((r) => r.id !== id))
+    return hit
+  })
+  await forget(gone?.files ?? [])
+}
+
+// ── 采购凭证 ─────────────────────────────────────────────────────────────
+
+const FILE_EXTS = ['png', 'jpg', 'jpeg', 'webp', 'heic', 'pdf'] as const
+
+export function isAllowedCanteenFile(fileName: string): boolean {
+  const m = fileName.toLowerCase().match(/\.([a-z0-9]+)$/)
+  return !!m && (FILE_EXTS as readonly string[]).includes(m[1])
+}
+
+// 删掉的那几张 —— 删不掉也无害 (没人看得见的孤儿文件)。
+async function forget(files: VoucherFile[]): Promise<void> {
+  const keys = files.map((f) => storageKeyFromUrl(f.url)).filter((k): k is string => !!k)
+  if (keys.length === 0) return
+  try {
+    await supabase.storage.from(STORAGE_BUCKET).remove(keys)
+  } catch {
+    // 见上
+  }
+}
+
+/** 给一笔挂一张凭证。 */
+export async function addCanteenFile(
+  id: string,
+  upload: { buf: ArrayBuffer; fileName: string; contentType: string },
+  by: string,
+): Promise<VoucherFile> {
+  const m = upload.fileName.toLowerCase().match(/\.([a-z0-9]+)$/)
+  const ext = m && (FILE_EXTS as readonly string[]).includes(m[1]) ? m[1] : 'jpg'
+  const fid = crypto.randomUUID()
+  const key = `finance/canteen/${id.replace(/[^a-zA-Z0-9._-]/g, '_')}/${fid}.${ext}`
+  const up = await supabase.storage.from(STORAGE_BUCKET).upload(key, Buffer.from(upload.buf), {
+    contentType: upload.contentType || 'application/octet-stream',
+    upsert: false,
+  })
+  if (up.error) throw up.error
+  const file: VoucherFile = {
+    id: fid,
+    url: proxiedKeyUrl(key),
+    filename: upload.fileName || `凭证.${ext}`,
+    filesize: upload.buf.byteLength,
+    contentType: upload.contentType || undefined,
+    uploadedBy: by,
+    createdAt: new Date().toISOString(),
+  }
   await withLock(async () => {
     const rows = await read()
-    const next = rows.filter((r) => r.id !== id)
-    if (next.length !== rows.length) await write(next)
+    const row = rows.find((r) => r.id === id)
+    if (!row) throw new Error('这一笔已经没有了，刷新看看')
+    row.files = [...row.files, file]
+    await write(rows)
   })
+  return file
+}
+
+export async function deleteCanteenFile(id: string, fileId: string): Promise<void> {
+  const gone = await withLock(async () => {
+    const rows = await read()
+    const row = rows.find((r) => r.id === id)
+    const hit = row?.files.find((f) => f.id === fileId)
+    if (!row || !hit) return undefined
+    row.files = row.files.filter((f) => f.id !== fileId)
+    await write(rows)
+    return hit
+  })
+  if (gone) await forget([gone])
 }

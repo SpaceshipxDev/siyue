@@ -1,8 +1,13 @@
 'use client'
 
 import Link from 'next/link'
-import { useState, useTransition } from 'react'
-import { formatCny } from '@/lib/data'
+import { useRef, useState, useTransition } from 'react'
+import { useRouter } from 'next/navigation'
+import { formatCny, type VoucherFile } from '@/lib/data'
+import { withBase } from '@/lib/base-path'
+import { proxiedStorageUrl } from '@/lib/storage-url'
+import { usePasteImage } from '@/app/_paste_image'
+import { PhotoViewer } from '@/app/_photo_viewer'
 import { mutate } from '@/lib/mutate'
 import { showToast } from '@/app/_toast'
 import { EditableText } from '@/app/_editable'
@@ -13,7 +18,7 @@ import type { CanteenPatch, CanteenRow } from '@/lib/canteen'
 // 金额。记完、改完页面自己刷新 (app/_auto_refresh)。
 
 const WEEK = ['日', '一', '二', '三', '四', '五', '六']
-const COLS = 'grid-cols-[minmax(0,1.4fr)_64px_52px_76px_96px_minmax(0,1fr)_24px]'
+const COLS = 'grid-cols-[minmax(0,1.4fr)_64px_52px_76px_96px_minmax(0,1fr)_112px_24px]'
 
 const num = (s: string): number | undefined => {
   const t = s.trim()
@@ -107,6 +112,7 @@ export function CanteenBoard({
           <span className="label text-right">单价</span>
           <span className="label text-right">金额</span>
           <span className="label">备注</span>
+          <span className="label">凭证</span>
           <span />
         </div>
         {days.length === 0 ? (
@@ -154,6 +160,7 @@ function Line({
         <span className="mono text-right">{n(r.unitPrice)}</span>
         <span className="mono text-right font-medium">{formatCny(r.amountCny)}</span>
         <span className="text-[12.5px] text-[var(--color-ink-3)]">{r.note}</span>
+        <Vouchers row={r} canEdit={false} />
         <span />
       </div>
     )
@@ -175,6 +182,7 @@ function Line({
         />
       )}
       <EditableText value={r.note} className="text-[12.5px] text-[var(--color-ink-2)]" onSave={(v) => onPatch({ note: v })} />
+      <Vouchers row={r} canEdit />
       <button
         type="button"
         disabled={pending}
@@ -197,6 +205,124 @@ function Line({
       >
         {armed ? '删' : '×'}
       </button>
+    </div>
+  )
+}
+
+// 采购凭证 —— 小票、收据、付款截图。缩略图点开看大图 (PDF 新窗口开); 记账
+// 的人点「＋」选文件, 或者鼠标停在这一格上 Ctrl+V 贴截图。
+function Vouchers({ row, canEdit }: { row: CanteenRow; canEdit: boolean }) {
+  const router = useRouter()
+  const zone = useRef<HTMLDivElement>(null)
+  const pick = useRef<HTMLInputElement>(null)
+  const [busy, setBusy] = useState(false)
+  const [viewing, setViewing] = useState<number | null>(null)
+  const files = row.files ?? []
+  const isPdf = (f: VoucherFile) => /\.pdf$/i.test(f.filename) || f.contentType === 'application/pdf'
+  const images = files.filter((f) => !isPdf(f))
+
+  const add = async (fs: File[]) => {
+    if (fs.length === 0) return
+    setBusy(true)
+    try {
+      const fd = new FormData()
+      fd.append('id', row.id)
+      for (const f of fs) fd.append('file', f, f.name)
+      const res = await fetch(withBase('/api/canteen-file'), { method: 'POST', body: fd })
+      const d = (await res.json().catch(() => ({}))) as { ok?: boolean; error?: string }
+      if (!d.ok) throw new Error(d.error ?? '传不上')
+      router.refresh()
+    } catch (e) {
+      showToast(e instanceof Error ? e.message : '传不上', 'warning')
+    } finally {
+      setBusy(false)
+    }
+  }
+  usePasteImage(zone, (f) => void add([f]), canEdit && !busy)
+
+  const remove = async (fileId: string) => {
+    if (!window.confirm('删掉这张凭证？')) return
+    const res = await fetch(
+      withBase(`/api/canteen-file?id=${encodeURIComponent(row.id)}&fileId=${encodeURIComponent(fileId)}`),
+      { method: 'DELETE' },
+    ).catch(() => null)
+    const d = (await res?.json().catch(() => ({}))) as { ok?: boolean; error?: string } | undefined
+    if (!d?.ok) showToast(d?.error ?? '删不掉', 'warning')
+    router.refresh()
+  }
+
+  return (
+    <div
+      ref={zone}
+      tabIndex={canEdit ? -1 : undefined}
+      title={canEdit ? '点＋选文件，或者鼠标停在这里 Ctrl+V 粘贴截图' : undefined}
+      className="flex flex-wrap items-center gap-1 outline-none"
+    >
+      {files.map((f) => (
+        <span key={f.id} className="group/v relative">
+          {isPdf(f) ? (
+            <a
+              href={proxiedStorageUrl(f.url)}
+              target="_blank"
+              rel="noopener"
+              title={f.filename}
+              className="flex h-7 w-7 items-center justify-center rounded-[2px] border border-[var(--color-border)] text-[9px] text-[var(--color-ink-3)]"
+            >
+              PDF
+            </a>
+          ) : (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img
+              src={proxiedStorageUrl(f.url)}
+              alt={f.filename}
+              title={`${f.filename} — 点开放大`}
+              onClick={() => setViewing(images.findIndex((x) => x.id === f.id))}
+              className="h-7 w-7 cursor-zoom-in rounded-[2px] border border-[var(--color-border)] object-cover"
+            />
+          )}
+          {canEdit && (
+            <button
+              type="button"
+              onClick={() => void remove(f.id)}
+              aria-label="删掉这张凭证"
+              className="absolute -right-1 -top-1 hidden h-[14px] w-[14px] items-center justify-center rounded-full bg-[var(--color-ink)] text-[8px] leading-none text-[var(--color-surface)] group-hover/v:flex"
+            >
+              ✕
+            </button>
+          )}
+        </span>
+      ))}
+      {canEdit && (
+        <>
+          <input
+            ref={pick}
+            type="file"
+            multiple
+            accept="image/*,application/pdf"
+            className="hidden"
+            onChange={(e) => {
+              const fs = Array.from(e.target.files ?? [])
+              e.target.value = ''
+              void add(fs)
+            }}
+          />
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => pick.current?.click()}
+            className="flex h-7 min-w-7 items-center justify-center rounded-[2px] border border-dashed border-[var(--color-border-strong)] px-1.5 text-[12px] text-[var(--color-ink-3)] hover:border-[var(--color-ink)] hover:text-[var(--color-ink)] disabled:opacity-50"
+          >
+            {busy ? '…' : '＋'}
+          </button>
+        </>
+      )}
+      {viewing !== null && viewing >= 0 && (
+        <PhotoViewer
+          items={images.map((f) => ({ url: f.url, filename: f.filename }))}
+          start={viewing}
+          onClose={() => setViewing(null)}
+        />
+      )}
     </div>
   )
 }
