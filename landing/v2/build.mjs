@@ -63,6 +63,7 @@ const header = (cur) => `
       <a href="chanxian.html"${cur === "chanxian" ? ' class="cur"' : ""}>自动化产线</a>
       <a href="./#ai">AI 员工</a>
       <a href="./#jiaofu">交付</a>
+      <a class="m-only" href="${DEMO_LINE}" target="_blank" rel="noopener">在线演示</a>
     </nav>
     <div class="top-r">
       <a class="demo" href="${DEMO_LINE}" target="_blank" rel="noopener">在线演示</a>
@@ -142,7 +143,7 @@ const home = () => head({
     </div>
     <div class="frame film">
       <video preload="none" playsinline poster="s/img/film-poster.jpg?${V}" src="s/v/siyue-demo.mp4?${V}"></video>
-      <button class="film-play" type="button" aria-label="播放产品演示"><b><span>产品演示<small>1 分钟 · 一张单从金蝶工单到出货</small></span></b></button>
+      <button class="film-play" type="button" aria-label="播放产品演示"><b><span>产品演示<small>70 秒 · 金蝶工单、手机报工、溯源、车间大屏</small></span></b></button>
     </div>
     <div class="stats">
       <div class="stats-grid">

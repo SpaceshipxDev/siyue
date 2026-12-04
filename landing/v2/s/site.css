@@ -61,6 +61,7 @@ ul { list-style: none; }
 .nav { display: flex; align-items: center; gap: 30px; font-size: 15px; color: var(--ink-2); }
 .nav a { padding: 6px 0; position: relative; transition: color .2s var(--ease); white-space: nowrap; }
 .nav a:hover, .nav a.cur { color: var(--ink); }
+.nav .m-only { display: none; }
 .nav a.cur::after { content: ""; position: absolute; left: 0; right: 0; bottom: -15px; height: 2px; background: var(--ink); }
 .top-r { margin-left: auto; display: flex; align-items: center; gap: 22px; font-size: 15px; }
 .top-r .demo { color: var(--ink-2); white-space: nowrap; }
@@ -285,6 +286,8 @@ h3 { font-size: 21px; line-height: 1.35; font-weight: 600; }
 @media (max-width: 900px) {
   :root { --pad: 20px; }
   html { scroll-padding-top: 64px; }
+  /* a backdrop-filter would make the header the containing block of the fixed menu panel */
+  .top { -webkit-backdrop-filter: none; backdrop-filter: none; background: #fff; }
   .top-in { height: 56px; gap: 12px; }
   .menu-btn { display: block; }
   .top-r { gap: 6px; }
@@ -295,6 +298,7 @@ h3 { font-size: 21px; line-height: 1.35; font-weight: 600; }
   }
   .nav a { padding: 18px 0; border-bottom: 1px solid var(--line); font-weight: 500; }
   .nav a.cur::after { display: none; }
+  .nav .m-only { display: block; }
   .menu-open .nav { opacity: 1; visibility: visible; transform: none; }
   .menu-open { overflow: hidden; }
   .hero { padding-top: 40px; }
