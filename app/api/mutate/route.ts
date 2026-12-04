@@ -183,6 +183,7 @@ import {
   stageScopeFor,
   canSeeFactoryPulse,
   canEditPlan,
+  canEditCanteen,
   canSeeMoney,
   canSeeOutsourceMoney,
   canUseNotes,
@@ -383,6 +384,7 @@ import {
 } from '@/lib/pay-request'
 import { cleanStatement, payItemAmount, payStage, PAY_DEPTS, type PayDept } from '@/lib/pay-request-shared'
 import { setVendorStatement } from '@/lib/vendor-statement'
+import { addCanteenRow, deleteCanteenRow, isCanteenPatch, updateCanteenRow } from '@/lib/canteen'
 import {
   addPayablePayment,
   getPayables,
@@ -3622,6 +3624,38 @@ async function dispatch(
     }
 
     // 对账单明细 —— 导进来、换一张、去掉 (statement: null)。
+    // === 财务 · 食堂 (lib/canteen) — 于海伟记 (canEditCanteen)。 ===
+    case 'addCanteenRow': {
+      if (!isCanteenPatch(body.input)) return err('bad addCanteenRow args')
+      const u = await requireUser()
+      if (!canEditCanteen(u)) return err('食堂账由于海伟来记', 403)
+      try {
+        const row = await addCanteenRow(body.input, u.name)
+        revalidatePath('/finance')
+        return Response.json(ok({ id: row.id }))
+      } catch (e) {
+        return err(e instanceof Error ? e.message : '记不上')
+      }
+    }
+
+    case 'updateCanteenRow': {
+      if (!isString(body.id) || !isCanteenPatch(body.patch)) return err('bad updateCanteenRow args')
+      const u = await requireUser()
+      if (!canEditCanteen(u)) return err('食堂账由于海伟来改', 403)
+      await updateCanteenRow(body.id, body.patch, u.name)
+      revalidatePath('/finance')
+      return Response.json(ok())
+    }
+
+    case 'deleteCanteenRow': {
+      if (!isString(body.id)) return err('bad deleteCanteenRow args')
+      const u = await requireUser()
+      if (!canEditCanteen(u)) return err('食堂账由于海伟来删', 403)
+      await deleteCanteenRow(body.id)
+      revalidatePath('/finance')
+      return Response.json(ok())
+    }
+
     // 外协的手工对账单 (lib/vendor-statement) —— 供应商自己做的那张, 导进来摆
     // 在外协对账页上对着看。跟确认同一档人能导、能换、能去掉。
     case 'setVendorStatement': {

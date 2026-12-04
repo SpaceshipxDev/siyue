@@ -362,6 +362,14 @@ export function canSeeHandledValue(u: AuthUser): boolean {
   return JOB_EXPORT_USER_IDS.has(u.id) || isAdminUser(u.id)
 }
 
+// 财务 · 食堂 (lib/canteen) —— 老板和于海伟看, 于海伟记 (于海伟 2026-12-04)。
+export function canSeeCanteen(u: AuthUser): boolean {
+  return JOB_EXPORT_USER_IDS.has(u.id) || isAdminUser(u.id)
+}
+export function canEditCanteen(u: AuthUser): boolean {
+  return JOB_EXPORT_USER_IDS.has(u.id)
+}
+
 // 自己账号上的报工金额 (首页「今日产出」那张卡的「今日经手」) —— 编程、操机
 // 的账号一律不显示 (于海伟 2026-11-30: 所有编程人员、所有操机人员报工价格不
 // 体现)。件数照旧。

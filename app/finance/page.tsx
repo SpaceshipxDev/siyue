@@ -1,6 +1,8 @@
 import Link from 'next/link'
 import { redirect } from 'next/navigation'
 import {
+  canEditCanteen,
+  canSeeCanteen,
   canSettleAccounts,
   canSeeExpenses,
   canSeeOrderLedger,
@@ -48,6 +50,8 @@ import { RaiseLedger } from './_raises'
 import { SettleBoard, type SettleRow } from './_settle'
 import { LoanBoard } from './_loans'
 import { MonthlyStats } from './_stats'
+import { CanteenBoard } from './_canteen'
+import { getCanteenMonth } from '@/lib/canteen'
 
 export const dynamic = 'force-dynamic'
 
@@ -96,6 +100,7 @@ type FinanceTab =
   | 'loan'
   | 'raise'
   | 'month'
+  | 'canteen'
 
 export default async function FinancePage({
   searchParams,
@@ -109,6 +114,7 @@ export default async function FinancePage({
     m?: string
     pm?: string
     sm?: string
+    cm?: string
     open?: string
   }>
 }) {
@@ -116,6 +122,8 @@ export default async function FinancePage({
   const params = await searchParams
   const isCommerce = user.role === 'commerce'
   const showExpenses = canSeeExpenses(user)
+  // 食堂 —— 老板和于海伟 (lib/auth canSeeCanteen)。
+  const showCanteen = canSeeCanteen(user)
 
   const tab: FinanceTab =
     params.tab === 'ar' ||
@@ -127,6 +135,7 @@ export default async function FinancePage({
     params.tab === 'loan' ||
     params.tab === 'raise' ||
     params.tab === 'month' ||
+    params.tab === 'canteen' ||
     params.tab === 'money'
       ? (params.tab as FinanceTab)
       : 'orders'
@@ -148,6 +157,7 @@ export default async function FinancePage({
     !showExpenses
   )
     redirect('/finance')
+  if (tab === 'canteen' && !showCanteen) redirect('/finance')
 
   const todayStr = today()
   const month = todayStr.slice(0, 7) // 'YYYY-MM'
@@ -174,7 +184,9 @@ export default async function FinancePage({
               ? '员工借款'
               : tab === 'raise'
                 ? '调薪记录'
-                : '月度现金流'
+                : tab === 'canteen'
+                  ? '食堂采购'
+                  : '月度现金流'
 
   return (
     <div className="flex-1 flex flex-col">
@@ -189,7 +201,12 @@ export default async function FinancePage({
         canSeeFinance={canSeeOrderLedger(user)}
       />
       <main className="mx-auto w-full max-w-[1240px] px-5 md:px-10 py-10 md:py-14 flex-1">
-        <FinanceTabs tab={tab} isCommerce={isCommerce} showExpenses={showExpenses} />
+        <FinanceTabs
+          tab={tab}
+          isCommerce={isCommerce}
+          showExpenses={showExpenses}
+          showCanteen={showCanteen}
+        />
         {tab === 'orders' && <OrdersTab todayStr={todayStr} canImport={isCommerce} />}
         {tab === 'receivable' && (
           <ReceivableTab user={user} todayStr={todayStr} openId={params.open} />
@@ -216,6 +233,13 @@ export default async function FinancePage({
         {tab === 'loan' && <LoanTab user={user} todayStr={todayStr} />}
         {tab === 'raise' && <RaiseTab todayStr={todayStr} />}
         {tab === 'month' && <MonthlyCashflow m={params.m} todayStr={todayStr} />}
+        {tab === 'canteen' && (
+          <CanteenTab
+            month={/^\d{4}-\d{2}$/.test(params.cm ?? '') ? params.cm! : month}
+            todayStr={todayStr}
+            canEdit={canEditCanteen(user)}
+          />
+        )}
       </main>
     </div>
   )
@@ -228,10 +252,12 @@ function FinanceTabs({
   tab,
   isCommerce,
   showExpenses,
+  showCanteen,
 }: {
   tab: FinanceTab
   isCommerce: boolean
   showExpenses: boolean
+  showCanteen: boolean
 }) {
   // 对账 lives on its own route (/duizhang — it renders a printable sheet, not
   // a ledger), but it belongs in this row: it's the last step of the same money
@@ -261,6 +287,7 @@ function FinanceTabs({
           { key: 'month', href: '/finance?tab=month', label: '月度' },
         ] as { key: string; href: string; label: string }[])
       : []),
+    ...(showCanteen ? [{ key: 'canteen', href: '/finance?tab=canteen', label: '食堂' }] : []),
   ]
   return (
     <div role="tablist" aria-label="财务视图" className="flex items-baseline gap-x-7 mb-12">
@@ -310,6 +337,21 @@ async function ReceivableTab({
       openId={openId}
     />
   )
+}
+
+// === 食堂 — 按日期记的采购, 一天一个小计, 一个月一个合计 (lib/canteen) ===
+
+async function CanteenTab({
+  month,
+  todayStr,
+  canEdit,
+}: {
+  month: string
+  todayStr: string
+  canEdit: boolean
+}) {
+  const rows = await getCanteenMonth(month).catch(() => [])
+  return <CanteenBoard month={month} rows={rows} todayStr={todayStr} canEdit={canEdit} />
 }
 
 // === 借款 — 员工借款: 申请 → 审批 → 放款 → 还款 ===
