@@ -7,6 +7,7 @@ import { showToast } from '@/app/_toast'
 import { formatCny } from '@/lib/data'
 import { LOAN_STAGE_LABEL, loanStage, type Loan, type LoanStage } from '@/lib/loan-shared'
 import { LoanSlips, uploadLoanSlip } from '@/app/_loan_slips'
+import { usePasteImage } from '@/app/_paste_image'
 import { EditableTextArea } from '@/app/_editable'
 
 // 人事 · 借款 — 员工来借钱, 人事在这里把申请填下来, 等人批。
@@ -73,6 +74,9 @@ export function HrLoanBoard({
   // 填申请时一起带上的借支单 —— 先暂存, 申请落下拿到单号再传上去。
   const [slipFiles, setSlipFiles] = useState<File[]>([])
   const slipRef = useRef<HTMLInputElement>(null)
+  // 支单截图直接贴 —— 鼠标停在「支单」那一格上 Ctrl+V。
+  const slipZone = useRef<HTMLSpanElement>(null)
+  usePasteImage(slipZone, (f) => setSlipFiles((cur) => [...cur, f]))
 
   const shown = useMemo(
     () => (filter === 'pending' ? loans.filter((l) => loanStage(l) === 'pending') : loans),
@@ -175,6 +179,7 @@ export function HrLoanBoard({
               if (fs.length > 0) setSlipFiles((cur) => [...cur, ...fs])
             }}
           />
+          <span ref={slipZone} tabIndex={-1} title="可以 Ctrl+V 直接粘贴截图" className="inline-flex outline-none">
           {slipFiles.length > 0 ? (
             <span className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-[2px] border border-[var(--color-border)] px-2.5 text-[12.5px] text-[var(--color-ink-2)]">
               支单 {slipFiles.length} 张
@@ -197,6 +202,7 @@ export function HrLoanBoard({
               ＋ 支单
             </button>
           )}
+          </span>
           <button
             type="button"
             onClick={apply}

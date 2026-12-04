@@ -854,9 +854,18 @@ function StagedFiles({
   const images = files
     .map((f, i) => ({ f, url: urls[i] }))
     .filter((x) => zoomable(x.f) && x.url)
+  // 截图直接贴 —— 鼠标停在这一格上 Ctrl+V (于海伟 2026-12-04: 单据凭证可以
+  // 复制粘贴)。点开一张申请后补传那一格早就能贴, 填申请这里也一样。
+  const zoneRef = useRef<HTMLSpanElement>(null)
+  usePasteImage(zoneRef, (f) => onChange([...files, f]))
 
   return (
-    <span className="inline-flex flex-wrap items-center gap-1.5">
+    <span
+      ref={zoneRef}
+      tabIndex={-1}
+      title="可以 Ctrl+V 直接粘贴截图"
+      className="inline-flex flex-wrap items-center gap-1.5 outline-none"
+    >
       <input
         ref={ref}
         type="file"
