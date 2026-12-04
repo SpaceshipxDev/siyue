@@ -175,11 +175,45 @@ export async function deleteCanteenRow(id: string): Promise<void> {
   const gone = await withLock(async () => {
     const rows = await read()
     const hit = rows.find((r) => r.id === id)
-    if (!hit) return undefined
-    await write(rows.filter((r) => r.id !== id))
-    return hit
+    if (!hit) return []
+    const rest = rows.filter((r) => r.id !== id)
+    await write(rest)
+    return unshared(hit.files, rest)
   })
-  await forget(gone?.files ?? [])
+  await forget(gone)
+}
+
+// 一张凭证可以挂在好几笔上 (识别一张小票记了好几样) —— 别的笔还挂着的不删。
+function unshared(files: VoucherFile[], rows: CanteenRow[]): VoucherFile[] {
+  const used = new Set(rows.flatMap((r) => r.files.map((f) => f.url)))
+  return files.filter((f) => !used.has(f.url))
+}
+
+/**
+ * 认一张凭证记好几笔 —— 凭证只存一份, 挂在这几笔上。金额为 0 或者没写品名
+ * 的那几行不记。返回记了几笔。
+ */
+export async function addCanteenRowsWithFile(
+  inputs: CanteenPatch[],
+  upload: { buf: ArrayBuffer; fileName: string; contentType: string } | null,
+  by: string,
+): Promise<number> {
+  const now = new Date().toISOString()
+  const rows: CanteenRow[] = []
+  for (const p of inputs) {
+    const row: CanteenRow = { id: crypto.randomUUID(), date: now.slice(0, 10), item: '', amountCny: 0, files: [], by, at: now }
+    applyPatch(row, p)
+    if (row.item && row.amountCny > 0) rows.push(row)
+  }
+  if (rows.length === 0) throw new Error('没有能记的 —— 每一行要有品名和金额')
+  const file = upload ? await storeFile(rows[0].id, upload, by) : null
+  if (file) for (const r of rows) r.files = [file]
+  await withLock(async () => {
+    const all = await read()
+    all.push(...rows)
+    await write(all)
+  })
+  return rows.length
 }
 
 // ── 采购凭证 ─────────────────────────────────────────────────────────────
@@ -208,6 +242,22 @@ export async function addCanteenFile(
   upload: { buf: ArrayBuffer; fileName: string; contentType: string },
   by: string,
 ): Promise<VoucherFile> {
+  const file = await storeFile(id, upload, by)
+  await withLock(async () => {
+    const rows = await read()
+    const row = rows.find((r) => r.id === id)
+    if (!row) throw new Error('这一笔已经没有了，刷新看看')
+    row.files = [...row.files, file]
+    await write(rows)
+  })
+  return file
+}
+
+async function storeFile(
+  id: string,
+  upload: { buf: ArrayBuffer; fileName: string; contentType: string },
+  by: string,
+): Promise<VoucherFile> {
   const m = upload.fileName.toLowerCase().match(/\.([a-z0-9]+)$/)
   const ext = m && (FILE_EXTS as readonly string[]).includes(m[1]) ? m[1] : 'jpg'
   const fid = crypto.randomUUID()
@@ -226,13 +276,6 @@ export async function addCanteenFile(
     uploadedBy: by,
     createdAt: new Date().toISOString(),
   }
-  await withLock(async () => {
-    const rows = await read()
-    const row = rows.find((r) => r.id === id)
-    if (!row) throw new Error('这一笔已经没有了，刷新看看')
-    row.files = [...row.files, file]
-    await write(rows)
-  })
   return file
 }
 
@@ -241,10 +284,10 @@ export async function deleteCanteenFile(id: string, fileId: string): Promise<voi
     const rows = await read()
     const row = rows.find((r) => r.id === id)
     const hit = row?.files.find((f) => f.id === fileId)
-    if (!row || !hit) return undefined
+    if (!row || !hit) return []
     row.files = row.files.filter((f) => f.id !== fileId)
     await write(rows)
-    return hit
+    return unshared([hit], rows)
   })
-  if (gone) await forget([gone])
+  await forget(gone)
 }

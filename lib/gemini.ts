@@ -706,6 +706,113 @@ export async function extractPaymentProof(input: {
   }
 }
 
+// ─── 采购小票 (食堂, lib/canteen) ──────────────────────────────────────────
+//
+// 食堂买菜拿回来的小票、收据、送货单、手写的单子, 拍一张传上来, 机器先把一样
+// 一样列出来 (于海伟 2026-12-04: 根据凭证识别列出采购清单)。人过一眼、改一改
+// 再记入 —— 机器只负责少打字。
+
+export type ExtractedReceiptItem = {
+  item: string
+  qty: number | null
+  unit: string | null
+  unitPrice: number | null
+  amountCny: number | null
+}
+
+export type ExtractedReceipt = {
+  /** 小票上的日期 YYYY-MM-DD, 读不出是 null */
+  date: string | null
+  items: ExtractedReceiptItem[]
+}
+
+const RECEIPT_SCHEMA = {
+  type: Type.OBJECT,
+  properties: {
+    date: { type: Type.STRING, nullable: true },
+    items: {
+      type: Type.ARRAY,
+      items: {
+        type: Type.OBJECT,
+        properties: {
+          item: { type: Type.STRING },
+          qty: { type: Type.NUMBER, nullable: true },
+          unit: { type: Type.STRING, nullable: true },
+          unitPrice: { type: Type.NUMBER, nullable: true },
+          amountCny: { type: Type.NUMBER, nullable: true },
+        },
+        propertyOrdering: ['item', 'qty', 'unit', 'unitPrice', 'amountCny'],
+        required: ['item', 'qty', 'unit', 'unitPrice', 'amountCny'],
+      },
+    },
+  },
+  propertyOrdering: ['date', 'items'],
+  required: ['date', 'items'],
+}
+
+export async function extractReceiptItems(input: {
+  base64: string
+  mimeType: string
+}): Promise<ExtractedReceipt> {
+  const ai = client()
+  const system = `你是工厂食堂的记账助手。用户给你一张采购凭证：超市/菜场小票、收据、送货单、手写的采购单，或者付款截图、PDF。
+
+把买的东西一样一行列出来：
+- item 品名（照凭证上写的，去掉货号条码）。
+- qty 数量，纯数字；unit 单位（斤、公斤、箱、袋、个…）。
+- unitPrice 单价，元，纯数字。
+- amountCny 这一样的金额，元，纯数字。有数量和单价没有金额时，用数量 × 单价。
+- date 凭证上的日期，格式 YYYY-MM-DD；只有月日没有年份时按今天 ${today()} 所在的年份补；读不出来是 null。
+
+合计、找零、优惠、积分、支付方式这些行不要列。读不出来的格子留 null，不要猜。凭证上什么也读不出来就给空数组。只给结构化 JSON。`
+
+  const response = await ai.models.generateContent({
+    model: MODEL,
+    contents: [
+      {
+        role: 'user',
+        parts: [
+          { inlineData: { mimeType: input.mimeType, data: input.base64 } },
+          { text: '这是一张食堂采购凭证，请把买的东西一样一行列出来。' },
+        ],
+      },
+    ],
+    config: {
+      systemInstruction: system,
+      responseMimeType: 'application/json',
+      responseSchema: RECEIPT_SCHEMA,
+      temperature: 0.1,
+    },
+  })
+  const text = response.text
+  if (!text) throw new Error('Gemini returned empty response')
+  const o = JSON.parse(text) as { date?: unknown; items?: unknown }
+  const n = (v: unknown) =>
+    typeof v === 'number' && Number.isFinite(v) && v >= 0 ? Math.round(v * 100) / 100 : null
+  const items = (Array.isArray(o.items) ? o.items : []).flatMap((x): ExtractedReceiptItem[] => {
+    if (typeof x !== 'object' || x === null) return []
+    const r = x as Record<string, unknown>
+    const item = typeof r.item === 'string' ? r.item.trim().slice(0, 80) : ''
+    if (!item) return []
+    const qty = n(r.qty)
+    const unitPrice = n(r.unitPrice)
+    const amount = n(r.amountCny) ?? (qty !== null && unitPrice !== null ? Math.round(qty * unitPrice * 100) / 100 : null)
+    return [
+      {
+        item,
+        qty,
+        unit: typeof r.unit === 'string' && r.unit.trim() ? r.unit.trim().slice(0, 10) : null,
+        unitPrice,
+        amountCny: amount,
+      },
+    ]
+  })
+  return {
+    date: typeof o.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(o.date) ? o.date : null,
+    items: items.slice(0, 100),
+  }
+}
+
 // === 气泡图: 2D 图纸上的检验项 (质量 · 气泡图, lib/balloon) ===
 
 export type DrawingDim = {
