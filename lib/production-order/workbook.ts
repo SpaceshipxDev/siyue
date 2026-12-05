@@ -99,12 +99,17 @@ export async function buildProductionOrderWorkbook(
 ): Promise<ExcelJS.Workbook> {
   const wb = new ExcelJS.Workbook()
   wb.creator = '越侬'
-  // 打印: 靠上、左右居中, 上下左右页边距 0.5 厘米 (于海伟 2026-12-05)。
-  // exceljs 的页边距按英寸记, 0.5 厘米 = 0.5 / 2.54 英寸。
+  // 打印: A4 竖着, 整张缩到一页; 靠上、左右居中, 上下左右页边距 0.5 厘米
+  // (于海伟 2026-12-05)。exceljs 的页边距按英寸记, 0.5 厘米 = 0.5 / 2.54 英寸。
   const M = 0.5 / 2.54
   const ws = wb.addWorksheet('生产单', {
     views: [{ showGridLines: false }],
     pageSetup: {
+      paperSize: 9, // A4
+      orientation: 'portrait',
+      fitToPage: true,
+      fitToWidth: 1,
+      fitToHeight: 1,
       horizontalCentered: true,
       verticalCentered: false,
       margins: { top: M, bottom: M, left: M, right: M, header: M, footer: M },
