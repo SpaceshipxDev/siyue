@@ -1021,10 +1021,13 @@ async function loadPersonEvents(window: { from: string; to: string }): Promise<P
     const shares = byKey.get(workSplitKey(e.part_id as string, e.stage as string))
     if (!shares) continue
     const partQty = Number(e.part_qty ?? 0)
+    // 几个人填的件数加起来超过零件数 —— 按比例缩回去 (跟报工统计一个口径)。
+    const claimed = shares.reduce((t, sh) => t + sh.qty, 0)
+    const scale = partQty > 0 && claimed > partQty ? partQty / claimed : 1
     out.push({
       actor: ((e.actor_name as string | null) ?? '').trim(),
       per: partQty > 0 ? Number(e.value_cny ?? 0) / partQty : 0,
-      shares,
+      shares: scale === 1 ? shares : shares.map((sh) => ({ ...sh, qty: sh.qty * scale })),
     })
   }
   return out
@@ -1100,6 +1103,40 @@ async function fetchInChunks<T>(
   const out: T[] = []
   for (let i = 0; i < ids.length; i += CHUNK) {
     out.push(...(await run(ids.slice(i, i + CHUNK))))
+  }
+  return out
+}
+
+/**
+ * 这几个零件的这几道现在做到哪了 —— 个人报工统计用 (于海伟 2026-12-05: 11 月操
+ * 机个人报工比账号多)。键是 workSplitKey(partId, stage), 值是这一道还算数的件
+ * 数上限: 做完了是零件数 (partQty 由调用方给), 进行中是已经报了的件数, 没开
+ * 始 / 撤销回去没报数的是 0。没有这一道的零件不在里面。
+ */
+export async function getStageDoneCaps(
+  keys: { partId: string; stage: string }[],
+): Promise<Map<string, { done: boolean; doneQty: number }>> {
+  const out = new Map<string, { done: boolean; doneQty: number }>()
+  const want = new Set(keys.map((k) => workSplitKey(k.partId, k.stage)))
+  const stages = [...new Set(keys.map((k) => k.stage))]
+  const ids = [...new Set(keys.map((k) => k.partId))]
+  if (ids.length === 0) return out
+  const rows = await fetchInChunks(ids, async (chunk) => {
+    const r = await supabase
+      .from('part_stages')
+      .select('part_id, stage, status, done_qty')
+      .in('part_id', chunk)
+      .in('stage', stages)
+    if (r.error) {
+      if (isSchemaLagError(r.error)) return []
+      throw r.error
+    }
+    return (r.data ?? []) as AnyRow[]
+  })
+  for (const r of rows) {
+    const k = workSplitKey(r.part_id as string, r.stage as string)
+    if (!want.has(k)) continue
+    out.set(k, { done: r.status === 'done', doneQty: Number(r.done_qty ?? 0) })
   }
   return out
 }

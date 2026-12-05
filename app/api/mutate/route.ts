@@ -1386,6 +1386,11 @@ async function dispatch(
       }
       await undoStage(jobId, componentId, stage)
       await syncShipments(jobId, stage, u.name)
+      // 完成撤掉了, 按 ✓ 时选的人那一份也撤掉 —— 以前不撤, 个人报工比账号多出
+      // 一截 (于海伟 2026-12-05)。喷漆的两小步由 syncSteps 管。
+      if (PICK_WORKER_STAGES.includes(stage) && !stepsOf(stage)) {
+        await recordPersonOutput(jobId, stage, u.name, [{ componentId, shares: [] }], true)
+      }
       revalidateStage(jobId, stage)
       return Response.json(ok())
     }
@@ -1712,8 +1717,16 @@ async function dispatch(
       if (!isString(jobId) || !isStage(stage))
         return err('bad undoJobStage args')
       const u = await requireOwnStage(stage)
+      // 整单撤销 —— 撤掉的是做完的那几件, 它们按 ✓ 时选的人那一份也撤掉 (同上)。
+      const undone =
+        PICK_WORKER_STAGES.includes(stage) && !stepsOf(stage)
+          ? ((await getJob(jobId))?.components ?? [])
+              .filter((c) => c.stages[stage]?.status === 'done')
+              .map((c) => ({ componentId: c.id, shares: [] as WorkShare[] }))
+          : []
       await undoJobStage(jobId, stage)
       await syncShipments(jobId, stage, u.name)
+      if (undone.length > 0) await recordPersonOutput(jobId, stage, u.name, undone, true)
       revalidateStage(jobId, stage)
       return Response.json(ok(await freshStageCounts(jobId, stage)))
     }

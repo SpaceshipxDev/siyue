@@ -9,6 +9,7 @@ import {
   getWorkerTimeline,
   getStationDetailByOrder,
   getPerPieceValues,
+  getStageDoneCaps,
   getReportActorNames,
   type OrderDetail,
   type WorkerOutputRow,
@@ -280,13 +281,30 @@ async function personOutput(
   const shown = entries.filter(
     (e) => (!stage || eventStage(e.stage) === stage) && e.shares.some((sh) => inWindow(sh.at)),
   )
-  const per = showMoney
-    ? await getPerPieceValues(shown.map((e) => ({ partId: e.partId, stage: eventStage(e.stage) })))
-    : new Map<string, number>()
+  const keys = shown.map((e) => ({ partId: e.partId, stage: eventStage(e.stage) }))
+  const [per, caps] = await Promise.all([
+    showMoney ? getPerPieceValues(keys) : Promise.resolve(new Map<string, number>()),
+    getStageDoneCaps(keys),
+  ])
+  // 跟账号那张表对得上 (于海伟 2026-12-05: 11 月操机个人报工比账号多):
+  //   这一道撤销回去、没报数的 —— 个人那份不算 (撤销以前不连个人那份一起撤);
+  //   几个人填的件数加起来超过零件数 (做完的) / 已报的数 (进行中的) —— 按比例
+  //   缩回去, 不多算。
+  const scaleOf = (e: (typeof shown)[number]): number => {
+    const c = caps.get(workSplitKey(e.partId, eventStage(e.stage)))
+    if (!c) return 0
+    const cap = c.done ? (e.part?.qty ?? Infinity) : c.doneQty
+    const claimed = e.shares.reduce((t, sh) => t + sh.qty, 0)
+    if (!(cap > 0) || !(claimed > 0)) return 0
+    return Math.min(1, cap / claimed)
+  }
   const byName = new Map<string, PersonRow>()
   // 底漆、面漆 / 正面、反面是分开记的 —— 选「喷漆」/「操机」时一起列出来。
   for (const e of shown) {
-    for (const sh of e.shares) {
+    const scale = scaleOf(e)
+    if (scale <= 0) continue
+    for (const raw of e.shares) {
+      const sh = { ...raw, qty: Math.round(raw.qty * scale * 100) / 100 }
       if (!sh.at || !inWindow(sh.at)) continue
       let p = byName.get(sh.name)
       if (!p) {
