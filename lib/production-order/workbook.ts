@@ -99,8 +99,16 @@ export async function buildProductionOrderWorkbook(
 ): Promise<ExcelJS.Workbook> {
   const wb = new ExcelJS.Workbook()
   wb.creator = '越侬'
+  // 打印: 靠上、左右居中, 上下左右页边距 0.5 厘米 (于海伟 2026-12-05)。
+  // exceljs 的页边距按英寸记, 0.5 厘米 = 0.5 / 2.54 英寸。
+  const M = 0.5 / 2.54
   const ws = wb.addWorksheet('生产单', {
     views: [{ showGridLines: false }],
+    pageSetup: {
+      horizontalCentered: true,
+      verticalCentered: false,
+      margins: { top: M, bottom: M, left: M, right: M, header: M, footer: M },
+    },
   })
 
   ws.columns = COL_WIDTHS.map((width) => ({ width }))
@@ -184,7 +192,8 @@ export async function buildProductionOrderWorkbook(
       if (g.to > g.from) ws.mergeCells(r, g.from, r, g.to)
       const cell = ws.getCell(r, g.from)
       cell.value = text(g)
-      cell.font = { name: FONT, size: r === 5 ? 15 : 14, bold: r === 5 }
+      // 日子那一行也加粗 —— 工程填的计划完工, 车间一眼要看到 (于海伟 2026-12-05)。
+      cell.font = { name: FONT, size: r === 5 ? 15 : 14, bold: true }
       cell.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true }
       cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF2F2F2' } }
     }
