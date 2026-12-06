@@ -1223,7 +1223,7 @@ function ExportButton({
       if (showMoney) {
         ojBody.push(
           [],
-          ...(showRate ? [['说明', '经手金额 = 零件销售价 × 5%，每完成一道工序计一次']] : []),
+          ...(showRate ? [['说明', '经手金额 = 零件销售价 × 工序比例（手工 4%、打磨 3.5%、喷漆 2.5%，其他工序 5%），每完成一道工序计一次']] : []),
           ['完成工序', '报工次数 — 同一个零件过 编程 和 操机 算 2'],
           ['经手件数', '每过一道工序，该零件的数量算一次'],
           ...(showAmount ? [['订单金额', '该工单的全部合同额，不是本人产出']] : []),
@@ -1302,7 +1302,7 @@ function ExportButton({
 
 // 经手金额的表头 —— 「按5%」那几个字只给老板和于海伟看 (于海伟 2026-11-05)。
 function valueLabel(showRate: boolean): string {
-  return showRate ? '经手金额（按5%）' : '经手金额'
+  return showRate ? '经手金额（按工序比例）' : '经手金额'
 }
 
 function Totaled({ label, value, sub }: { label: string; value: string; sub?: string }) {

@@ -4,7 +4,7 @@ import { STAGES, stageOfRecordedStep } from './data'
 import { supabase } from './supabase'
 import { today, shanghaiWindow, shanghaiRangeWindow, shiftDate } from './today'
 import { getPersonSplits, getWorkSplits, workSplitKey, type WorkShare } from './work-split'
-import { applyFamilyValues, getFamilyJobIds, getQualityNames, PROGRAMMING_QTY_CAP } from './part-family'
+import { applyFamilyValues, getFamilyJobIds, getQualityNames, PROGRAMMING_QTY_CAP, RATED_STAGES } from './part-family'
 import { getValueEdits } from './report-value'
 import { getGroupMembers } from './report-group'
 import { sharedRead } from './shared-read'
@@ -408,6 +408,30 @@ async function getFamilyDeltas(
         .eq('kind', 'finished')
         .eq('stage', '出货')
         .in('actor_name', quality)
+        .gte('ts', window.from)
+        .lt('ts', window.to)
+        .order('ts', { ascending: true })
+        .range(offset, offset + 999)
+      if (r.error) {
+        if (isSchemaLagError(r.error)) break
+        throw r.error
+      }
+      const batch = (r.data ?? []) as AnyRow[]
+      for (const row of batch) if (!famSet.has(row.job_id as string)) rows.push(row)
+      if (batch.length < 1000) break
+    }
+  }
+  // 手工 · 打磨 · 喷漆 —— 经手金额按各自的比例折 (lib/part-family
+  // STAGE_VALUE_RATES), 哪张单都要折; 上面已经捞过的工单不再重复。
+  const rated = stage ? RATED_STAGES.filter((s) => s === stage) : RATED_STAGES
+  if (rated.length > 0) {
+    for (let offset = 0; offset < 50000; offset += 1000) {
+      const r = await supabase
+        .from('worker_stage_events')
+        .select('job_id, part_id, stage, actor_name, part_qty, value_cny')
+        .eq('kind', 'finished')
+        .in('stage', rated)
+        .gt('value_cny', 0)
         .gte('ts', window.from)
         .lt('ts', window.to)
         .order('ts', { ascending: true })

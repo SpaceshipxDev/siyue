@@ -260,6 +260,26 @@ function capProgramming(rows: AnyRow[], changed: Map<AnyRow, number>) {
 }
 
 /**
+ * 各工序的经手金额比例 (于海伟 2026-12-06) —— 库里一律按零件售价 × 5% 算, 这
+ * 几道改成自己的比例: 手工 4%、打磨 3.5%、喷漆 2.5%; 没列的照旧 5%。在拆件 ·
+ * 加刀、返工单价、编程折算之后再折, 所以哪种零件都一样。
+ */
+export const STAGE_VALUE_RATES: Record<string, number> = { 手工: 0.04, 打磨: 0.035, 喷漆: 0.025 }
+export const BASE_VALUE_RATE = 0.05
+export const RATED_STAGES = Object.keys(STAGE_VALUE_RATES)
+
+function applyStageRates(rows: AnyRow[], changed: Map<AnyRow, number>) {
+  for (const row of rows) {
+    const rate = STAGE_VALUE_RATES[row.stage as string]
+    if (rate === undefined) continue
+    const v = Number(row.value_cny ?? 0)
+    if (!v) continue
+    if (!changed.has(row)) changed.set(row, v)
+    row.value_cny = Math.round(((v * rate) / BASE_VALUE_RATE) * 100) / 100
+  }
+}
+
+/**
  * 读出来的报工记录 (worker_stage_events 的行) 就地换上拆件 · 加刀 · 返工单价的
  * 金额, 再把编程按 3 件折。行里要有 job_id / part_id / stage / part_qty。返回换过
  * 的那几行原来的金额 (统计要拿差额去调整)。
@@ -269,6 +289,7 @@ export async function applyFamilyValues(rows: AnyRow[]): Promise<Map<AnyRow, num
   if (rows.length === 0) return changed
   await applyFamilyOnly(rows, changed)
   capProgramming(rows, changed)
+  applyStageRates(rows, changed)
   if (rows.some((r) => r.stage === '出货')) zeroQualityShipping(rows, changed, await getQualityNames())
   applyValueEdits(rows, changed, await getValueEdits())
   return changed

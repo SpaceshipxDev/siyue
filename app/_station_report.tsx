@@ -57,7 +57,7 @@ export async function StationReportAsync({
           <span className="label text-right">开始</span>
           {showMoney && (
             <span className="label text-right whitespace-nowrap">
-              {showRate ? '经手金额（按5%）' : '经手金额'}
+              {showRate ? '经手金额（按工序比例）' : '经手金额'}
             </span>
           )}
         </div>

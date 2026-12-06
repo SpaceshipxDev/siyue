@@ -54,7 +54,7 @@ export function MyToday({
         />
         {showValue && (
           <Stat
-            label={showRate ? '今日经手（按5%）' : '今日经手'}
+            label={showRate ? '今日经手（按工序比例）' : '今日经手'}
             value={formatCny(stats.todayValueCny)}
             aside={stats.todayUnpriced > 0 ? `${stats.todayUnpriced} 未定价` : undefined}
             warnAside
