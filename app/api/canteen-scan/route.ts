@@ -24,7 +24,7 @@ export async function POST(request: NextRequest) {
   const form = await request.formData()
   const file = form.get('file')
   if (!(file instanceof File)) return Response.json({ ok: false, error: '没有收到凭证' }, { status: 400 })
-  if (!isAllowedCanteenFile(file.name)) {
+  if (!isAllowedCanteenFile(file.name, file.type)) {
     return Response.json({ ok: false, error: '凭证要是图片或 PDF' }, { status: 415 })
   }
   if (file.size > MAX_BYTES) {

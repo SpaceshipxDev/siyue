@@ -220,9 +220,11 @@ export async function addCanteenRowsWithFile(
 
 const FILE_EXTS = ['png', 'jpg', 'jpeg', 'webp', 'heic', 'pdf'] as const
 
-export function isAllowedCanteenFile(fileName: string): boolean {
+// 后缀认得的, 或者文件本身就是图片 / PDF —— 微信里复制、粘贴来的图常常没有后缀。
+export function isAllowedCanteenFile(fileName: string, contentType = ''): boolean {
   const m = fileName.toLowerCase().match(/\.([a-z0-9]+)$/)
-  return !!m && (FILE_EXTS as readonly string[]).includes(m[1])
+  if (m && (FILE_EXTS as readonly string[]).includes(m[1])) return true
+  return contentType.startsWith('image/') || contentType === 'application/pdf'
 }
 
 // 删掉的那几张 —— 删不掉也无害 (没人看得见的孤儿文件)。
@@ -259,7 +261,9 @@ async function storeFile(
   by: string,
 ): Promise<VoucherFile> {
   const m = upload.fileName.toLowerCase().match(/\.([a-z0-9]+)$/)
-  const ext = m && (FILE_EXTS as readonly string[]).includes(m[1]) ? m[1] : 'jpg'
+  // 没后缀的 (微信里复制来的) 按文件本身的类型定。
+  const byType = upload.contentType === 'application/pdf' ? 'pdf' : upload.contentType === 'image/png' ? 'png' : upload.contentType === 'image/webp' ? 'webp' : 'jpg'
+  const ext = m && (FILE_EXTS as readonly string[]).includes(m[1]) ? m[1] : byType
   const fid = crypto.randomUUID()
   const key = `finance/canteen/${id.replace(/[^a-zA-Z0-9._-]/g, '_')}/${fid}.${ext}`
   const up = await supabase.storage.from(STORAGE_BUCKET).upload(key, Buffer.from(upload.buf), {

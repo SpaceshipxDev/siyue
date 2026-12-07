@@ -89,6 +89,8 @@ export function HrBoard({
   const [note, setNote] = useState('')
   const [error, setError] = useState<string | null>(null)
   const [openName, setOpenName] = useState<string | null>(null)
+  // 搜索 —— 人名、部门、类型, 或者说明里的字 (于海伟 2026-12-07)。
+  const [q, setQ] = useState('')
 
   const isYear = period.length === 4
   const year = period.slice(0, 4)
@@ -141,6 +143,17 @@ export function HrBoard({
         a.total !== b.total ? b.total - a.total : a.name < b.name ? -1 : 1,
       )
   }, [records])
+
+  // 搜到的人 —— 名字、部门对上, 或者他的哪一条记录的类型 / 说明里有这几个字。
+  const needle = q.trim().toLowerCase()
+  const shown = needle
+    ? rows.filter(
+        (r) =>
+          r.name.toLowerCase().includes(needle) ||
+          (r.dept ?? '').toLowerCase().includes(needle) ||
+          r.list.some((x) => x.type.includes(needle) || (x.note ?? '').toLowerCase().includes(needle)),
+      )
+    : rows
 
   function go(p: string) {
     setOpenName(null)
@@ -418,14 +431,20 @@ export function HrBoard({
       <div className="overflow-hidden rounded-[2px] border border-[var(--color-border)] bg-[var(--color-surface)]">
         <div className="flex items-center gap-3 border-b border-[var(--color-border)] px-5 py-2.5">
           <span className="mono text-[13px] font-semibold text-[var(--color-ink)]">
-            {isYear ? `${year} 全年` : monthLabel(period)} · {rows.length} 人 ·{' '}
-            {records.length} 条
+            {isYear ? `${year} 全年` : monthLabel(period)} · {shown.length} 人 ·{' '}
+            {needle ? shown.reduce((n, r) => n + r.total, 0) : records.length} 条
           </span>
+          <input
+            value={q}
+            onChange={(e) => setQ(e.target.value)}
+            placeholder="搜索 · 姓名 / 部门 / 说明"
+            className="ml-auto h-8 w-[200px] rounded-[2px] border border-[var(--color-border)] bg-[var(--color-bg)] px-2.5 text-[12.5px] text-[var(--color-ink)] outline-none placeholder:text-[var(--color-ink-4)] focus:border-[var(--color-border-strong)]"
+          />
           {/* 导出的就是屏幕上这一批 — 同一个月/年, 同一个部门范围。 */}
           <Link
             href={`/hr/export?p=${encodeURIComponent(period)}`}
             prefetch={false}
-            className={`ml-auto rounded-[2px] border border-[var(--color-border)] px-3 py-1 text-[12.5px] font-medium text-[var(--color-ink-2)] hover:border-[var(--color-border-strong)]`}
+            className={`rounded-[2px] border border-[var(--color-border)] px-3 py-1 text-[12.5px] font-medium text-[var(--color-ink-2)] hover:border-[var(--color-border-strong)]`}
           >
             导出
           </Link>
@@ -444,12 +463,12 @@ export function HrBoard({
           <span className="label text-center">笔数</span>
         </div>
 
-        {rows.length === 0 ? (
+        {shown.length === 0 ? (
           <p className="px-5 py-10 text-center text-[13px] text-[var(--color-ink-3)]">
-            这段时间没人有记录
+            {needle ? `没找到「${q.trim()}」· 换个月份或者全年再找找` : '这段时间没人有记录'}
           </p>
         ) : (
-          rows.map((r) => (
+          shown.map((r) => (
             <div
               key={r.name}
               className="border-b border-[var(--color-border)] last:border-b-0"

@@ -21,10 +21,14 @@ export function usePasteImage(
   useEffect(() => {
     if (!enabled) return
     const onPaste = (e: ClipboardEvent) => {
+      // 别的格子已经收下了这一下 —— 一次粘贴只进一格。
+      if (e.defaultPrevented) return
       // 正在输入框里打字就不抢 —— 剪贴板里图文都有时 (从网页上整段复制),
-      // 人在文本框里按 Ctrl+V 要的是那段字, 不是那张图。
+      // 人在文本框里按 Ctrl+V 要的是那段字, 不是那张图。剪贴板里只有图、没
+      // 有字 (截图、微信里复制的图) 就照收: 那一下本来也粘不出字来 (于海伟
+      // 2026-12-07: 食堂记账那一栏全是输入框, 光标在框里一直贴不进去)。
       const t = e.target as HTMLElement | null
-      if (t && isTyping(t)) return
+      if (t && isTyping(t) && (e.clipboardData?.getData('text/plain') ?? '').trim()) return
 
       const el = ref.current
       if (!el) return

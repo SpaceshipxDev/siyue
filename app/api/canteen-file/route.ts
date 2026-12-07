@@ -21,7 +21,7 @@ export async function POST(request: NextRequest) {
   if (typeof id !== 'string' || !id || fs.length === 0) {
     return Response.json({ ok: false, error: 'bad request' }, { status: 400 })
   }
-  if (fs.some((f) => !isAllowedCanteenFile(f.name))) {
+  if (fs.some((f) => !isAllowedCanteenFile(f.name, f.type))) {
     return Response.json({ ok: false, error: '只能传图片或 PDF' }, { status: 415 })
   }
   if (fs.some((f) => f.size > MAX_BYTES)) {
