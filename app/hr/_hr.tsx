@@ -1,9 +1,10 @@
 'use client'
 
-import { useId, useMemo, useState, useTransition } from 'react'
+import { useEffect, useId, useMemo, useState, useTransition } from 'react'
 import { useRouter } from 'next/navigation'
 import Link from 'next/link'
 import { mutate } from '@/lib/mutate'
+import { withBase } from '@/lib/base-path'
 import { SearchSelect } from '@/app/_search_select'
 import { EditableText } from '@/app/_editable'
 import { showToast } from '@/app/_toast'
@@ -450,6 +451,9 @@ export function HrBoard({
           </Link>
         </div>
 
+        {/* 按人查 —— 搜的是人名, 这个人所有月份的记录都列出来 (于海伟 2026-12-07)。 */}
+        {needle && <PersonHistory q={q.trim()} />}
+
         <div className="hidden grid-cols-[minmax(0,1fr)_repeat(8,52px)_58px_46px] items-center gap-2 border-b border-[var(--color-border)] bg-[#f5f3ed] px-5 py-2 md:grid">
           <span className="label">姓名</span>
           {HR_TYPES.map((t) => (
@@ -781,4 +785,69 @@ function parseHours(raw: string): number | null {
 function monthLabel(m: string): string {
   const [y, mm] = m.split('-')
   return `${y}年${Number(mm)}月`
+}
+
+// 按人查 —— 输一个名字, 这个人所有月份的记录一次列出来, 最上面是请假合计
+// (/api/hr-person, 看得到谁跟页面同一个口径)。停手 0.3 秒再查。
+function PersonHistory({ q }: { q: string }) {
+  // 查到的是哪个名字的 —— 跟眼前输的不一样就还在查。
+  const [got, setGot] = useState<{ q: string; records: HrRecord[] } | null>(null)
+  useEffect(() => {
+    let alive = true
+    const t = window.setTimeout(() => {
+      fetch(withBase(`/api/hr-person?q=${encodeURIComponent(q)}`), { cache: 'no-store' })
+        .then((r) => r.json())
+        .then((d: { ok?: boolean; records?: HrRecord[] }) => {
+          if (alive) setGot({ q, records: d.ok ? (d.records ?? []) : [] })
+        })
+        .catch(() => alive && setGot({ q, records: [] }))
+    }, 300)
+    return () => {
+      alive = false
+      window.clearTimeout(t)
+    }
+  }, [q])
+  const records = got?.q === q ? got.records : null
+
+  if (records === null)
+    return <p className="border-b border-[var(--color-border)] px-5 py-3 text-[12.5px] text-[var(--color-ink-3)]">查「{q}」的全部记录…</p>
+  if (records.length === 0) return null
+
+  const people = [...new Set(records.map((r) => r.name))]
+  return (
+    <div className="max-h-[420px] overflow-y-auto border-b border-[var(--color-border)] bg-[#fbfaf6]">
+      {people.map((name) => {
+        const list = records.filter((r) => r.name === name)
+        const leave = HR_TYPES.filter((t) => LEAVE.has(t))
+          .map((t) => {
+            const of = list.filter((r) => r.type === t)
+            const h = of.reduce((s, r) => s + (r.hours ?? 0), 0)
+            return of.length === 0 ? null : `${t} ${h > 0 ? `${trimNum(h)}h` : `${of.length}次`}`
+          })
+          .filter(Boolean)
+        const leaveTotal = list.filter((r) => LEAVE.has(r.type)).reduce((s, r) => s + (r.hours ?? 0), 0)
+        return (
+          <div key={name} className="px-5 py-3">
+            <p className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+              <span className="text-[14px] font-semibold text-[var(--color-ink)]">{name}</span>
+              <span className="text-[12px] text-[var(--color-ink-3)]">全部月份 · {list.length} 条</span>
+              <span className="text-[12.5px] text-[var(--color-ink-2)]">
+                {leave.length > 0 ? `${leave.join(' · ')} · 请假共 ${trimNum(leaveTotal)}h` : '没有请假'}
+              </span>
+            </p>
+            <div className="mt-1.5 flex flex-col">
+              {list.map((r) => (
+                <div key={r.id} className="grid grid-cols-[92px_64px_52px_minmax(0,1fr)] items-baseline gap-2 py-0.5 text-[12.5px]">
+                  <span className="mono text-[var(--color-ink-3)]">{r.date}</span>
+                  <span className={LEAVE.has(r.type) ? 'font-medium text-[var(--color-ink)]' : 'text-[var(--color-ink-2)]'}>{r.type}</span>
+                  <span className="mono text-right text-[var(--color-ink-2)]">{r.hours ? `${trimNum(r.hours)}h` : ''}</span>
+                  <span className="truncate text-[var(--color-ink-3)]">{r.note}</span>
+                </div>
+              ))}
+            </div>
+          </div>
+        )
+      })}
+    </div>
+  )
 }
