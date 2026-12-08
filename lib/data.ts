@@ -1032,6 +1032,8 @@ export type OrderLedgerRow = {
   createdDate: string // 下单 (created_at as a Shanghai-local YYYY-MM-DD)
   dueDate: string
   amountCny?: number // 订单额; undefined = 未定
+  /** 零件合计 —— 零件小计加起来; 一个零件都没定价是 undefined。 */
+  partsTotalCny?: number
   outsource: OrderLedgerOutsource[]
   buys: OrderLedgerBuy[]
   outsourceCny: number // Σ resolved block spend (unpriced blocks count 0)

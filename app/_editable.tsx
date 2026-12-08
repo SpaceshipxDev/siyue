@@ -1011,6 +1011,7 @@ export function JobMoneyPosition({
   // JobAmount callback a re-subscribe hazard.
   const partsTotalRef = useRef(partsTotal)
   partsTotalRef.current = partsTotal
+  const [merging, setMerging] = useState(false)
 
   return (
     <div className="grid grid-cols-2 md:grid-cols-4 gap-x-10 gap-y-8">
@@ -1062,11 +1063,42 @@ export function JobMoneyPosition({
         {typeof displayAmount === 'number' &&
           partsTotal > 0 &&
           roundMoney(partsTotal) !== displayAmount && (
-            <span
-              title="金额和零件单价加出来的数对不上 — 核一下哪个是对的"
-              className="mono text-[12px] font-medium text-[var(--color-warning)]"
-            >
-              差 {formatCny(Math.abs(roundMoney(partsTotal) - displayAmount))}
+            <span className="flex flex-col items-start gap-0.5">
+              <span
+                title="金额和零件单价加出来的数对不上 — 核一下哪个是对的"
+                className="mono text-[12px] font-medium text-[var(--color-warning)]"
+              >
+                差 {formatCny(Math.abs(roundMoney(partsTotal) - displayAmount))}
+              </span>
+              {/* 金额填的是占位的数 (0.1 这种)、或者零件后来改了价 —— 一下合成零
+                  件合计 (于海伟 2026-12-08: 部分订单金额没有合并)。改完金额又
+                  跟着零件走, 以后改单价自动跟上。 */}
+              <button
+                type="button"
+                disabled={merging}
+                onClick={() => {
+                  const next = roundMoney(partsTotal)
+                  const before = jobAmountEchoes.get(jobId)
+                  jobAmountEchoes.set(jobId, {
+                    value: next,
+                    partsTotalAtCommit: next,
+                    editCountAtCommit: jobEditCounts.get(jobId) ?? 0,
+                  })
+                  notifyJob(jobId)
+                  setMerging(true)
+                  mutate({ kind: 'updateJob', jobId, patch: { amountCny: next } })
+                    .catch(() => {
+                      if (before) jobAmountEchoes.set(jobId, before)
+                      else jobAmountEchoes.delete(jobId)
+                      notifyJob(jobId)
+                      showToast('改不了，刷新再试', 'warning')
+                    })
+                    .finally(() => setMerging(false))
+                }}
+                className="text-[12px] text-[var(--color-ink-2)] underline underline-offset-2 hover:text-[var(--color-ink)] disabled:opacity-50"
+              >
+                {merging ? '改…' : '金额改成零件合计'}
+              </button>
             </span>
           )}
       </MoneyStat>

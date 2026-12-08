@@ -8,6 +8,16 @@ import { shiftDate, windowDateBounds, type Granularity } from '@/lib/today'
 import { SearchInput } from '@/app/_search'
 import { DatePop } from '@/app/_datepop'
 import { OrderImportButton } from './_orders_import'
+import { mutate } from '@/lib/mutate'
+import { showToast } from '@/app/_toast'
+
+// 金额和零件合计对不上 (于海伟 2026-12-08) —— 零件定了价, 订单金额却没跟着合
+// 起来 (手填过占位的 0.1、没填、或者零件后来改了价)。差一分以内算对得上。
+function amountMismatch(r: OrderLedgerRow): boolean {
+  if (!(r.partsTotalCny && r.partsTotalCny > 0)) return false
+  if (r.amountCny == null) return true
+  return Math.abs(Math.round(r.amountCny * 100) / 100 - r.partsTotalCny) >= 0.01
+}
 
 // 订单 — the money read of the order book, one row per 工单:
 //
@@ -56,6 +66,7 @@ export function OrderLedger({
     windowDateBounds(todayStr, 'month'),
   )
   const [q, setQ] = useState('')
+  const [onlyMismatch, setOnlyMismatch] = useState(false)
   const [page, setPage] = useState(1)
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set())
 
@@ -92,12 +103,14 @@ export function OrderLedger({
   // Cheap enough to run per render (string compares over ~a few thousand
   // rows) — no memo, so the deps can't go stale.
   const query = q.trim().toLowerCase()
-  const filtered = rows.filter((r) => {
+  const inScope = rows.filter((r) => {
     if (bounds && (r.createdDate < bounds.from || r.createdDate > bounds.to))
       return false
     if (query && !(hays.get(r.jobId) ?? '').includes(query)) return false
     return true
   })
+  const mismatchCount = inScope.filter(amountMismatch).length
+  const filtered = onlyMismatch ? inScope.filter(amountMismatch) : inScope
 
   // Rollup over the FILTERED set — the stats always describe what the sheet
   // below shows (and what 导出 will write). 毛利 only sums 已定价 orders, but
@@ -242,6 +255,24 @@ export function OrderLedger({
         )}
 
         <div className="ml-auto flex items-center gap-6">
+          {/* 金额和零件合计对不上的单 —— 有才露出来, 点一下只看它们。 */}
+          {(mismatchCount > 0 || onlyMismatch) && (
+            <button
+              type="button"
+              onClick={() => {
+                setOnlyMismatch((v) => !v)
+                setPage(1)
+              }}
+              title="订单金额和零件单价加起来的数对不上的单"
+              className={`rounded-[2px] border px-2.5 py-1 text-[12.5px] ${
+                onlyMismatch
+                  ? 'border-[var(--color-ink)] bg-[var(--color-ink)] text-[var(--color-surface)]'
+                  : 'border-[var(--color-border-strong)] text-[var(--color-warning)] hover:border-[var(--color-ink)]'
+              }`}
+            >
+              金额≠零件合计 {mismatchCount}
+            </button>
+          )}
           <SearchInput
             q={q}
             setQ={(v) => {
@@ -296,7 +327,11 @@ export function OrderLedger({
                   colSpan={11}
                   className="py-20 text-center text-[13px] text-[var(--color-ink-3)]"
                 >
-                  {query ? '没有匹配的订单' : '这个时间段没有订单'}
+                  {onlyMismatch
+                    ? '这个时间段的单金额都和零件合计对得上'
+                    : query
+                      ? '没有匹配的订单'
+                      : '这个时间段没有订单'}
                 </td>
               </tr>
             )}
@@ -399,6 +434,7 @@ function OrderRow({
               {formatCny(row.amountCny)}
             </span>
           )}
+          {amountMismatch(row) && <MergeAmount row={row} />}
         </Td>
         <Td className="text-right whitespace-nowrap">
           <CostCell amount={row.outsourceCny} count={row.outsource.length} />
@@ -956,4 +992,32 @@ function dateLabel(todayStr: string): (iso: string) => string {
 function mmdd(iso: string): string {
   if (!/^\d{4}-\d{2}-\d{2}/.test(iso)) return iso
   return iso.slice(5, 10)
+}
+
+// 订单额下面那一小行 —— 零件合计是多少, 点一下把订单金额改成它 (跟工单财务页
+// 那个按钮同一件事)。改完页面自己刷新, 这一单就不在「对不上」里了。
+function MergeAmount({ row }: { row: OrderLedgerRow }) {
+  const [busy, setBusy] = useState(false)
+  return (
+    <div
+      className="mt-0.5 flex items-center justify-end gap-1.5 text-[11.5px]"
+      onClick={(e) => e.stopPropagation()}
+    >
+      <span className="tabular-nums text-[var(--color-warning)]">零件 {formatCny(row.partsTotalCny ?? 0)}</span>
+      <button
+        type="button"
+        disabled={busy}
+        onClick={() => {
+          setBusy(true)
+          mutate({ kind: 'updateJob', jobId: row.jobId, patch: { amountCny: row.partsTotalCny } })
+            .then(() => showToast(`${row.jobNo} 金额改成 ${formatCny(row.partsTotalCny ?? 0)}`, 'success'))
+            .catch((e) => showToast(e instanceof Error ? e.message : '改不了', 'warning'))
+            .finally(() => setBusy(false))
+        }}
+        className="text-[var(--color-ink-2)] underline underline-offset-2 hover:text-[var(--color-ink)] disabled:opacity-50"
+      >
+        {busy ? '改…' : '用它'}
+      </button>
+    </div>
+  )
 }

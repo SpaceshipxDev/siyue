@@ -3869,7 +3869,7 @@ export async function getOrderLedgerRows(): Promise<
         'outsource_block_parts',
         'block_id, part_id, qty, unit_price_cny',
       ),
-      fetchCols('parts', 'id, job_id, qty'),
+      fetchCols('parts', 'id, job_id, qty, unit_price_cny, line_total_cny'),
       getVendors(),
       getProcurements(),
       fetchCols('shipments', 'id, job_id, created_at'),
@@ -3951,11 +3951,26 @@ export async function getOrderLedgerRows(): Promise<
   for (const v of vendors) vendorName.set(v.id, v.name)
 
   const partById = new Map<string, { jobId: string; qty: number }>()
-  for (const p of partsRaw)
+  // 零件合计 —— 每个零件的小计 (小计优先, 没有就 单价 × 数量) 加起来, 跟工单
+  // 财务页「零件合计」同一个算法 (lib/data componentLineTotal)。台账拿它跟订单
+  // 金额比 (于海伟 2026-12-08: 把金额和零件合计对不上的单都列出来)。
+  const partsTotalByJob = new Map<string, number>()
+  for (const p of partsRaw) {
     partById.set(p.id as string, {
       jobId: p.job_id as string,
       qty: Number(p.qty ?? 0),
     })
+    const total =
+      p.line_total_cny != null && Number.isFinite(Number(p.line_total_cny))
+        ? Number(p.line_total_cny)
+        : p.unit_price_cny != null && Number.isFinite(Number(p.unit_price_cny))
+          ? Number(p.unit_price_cny) * Number(p.qty ?? 0)
+          : undefined
+    if (total !== undefined) {
+      const jobId = p.job_id as string
+      partsTotalByJob.set(jobId, (partsTotalByJob.get(jobId) ?? 0) + total)
+    }
+  }
 
   // Per-block: owning job + member line-total sum (undefined when no member
   // carries a 单价 — that keeps a genuinely unpriced block null, not ¥0).
@@ -4050,6 +4065,9 @@ export async function getOrderLedgerRows(): Promise<
       ),
       dueDate: (j.due_date as string | null) ?? '',
       amountCny: j.amount_cny == null ? undefined : Number(j.amount_cny),
+      partsTotalCny: partsTotalByJob.has(jobId)
+        ? Math.round(partsTotalByJob.get(jobId)! * 100) / 100
+        : undefined,
       outsource,
       buys,
       outsourceCny,
