@@ -1,7 +1,7 @@
 import { currentUser, canSeeReport, canSeeMoney, canSeeReportValue } from '@/lib/auth'
 import { PICK_WORKER_STAGES, stageOfRecordedStep, type Stage } from '@/lib/data'
 import { isReportView, stagesOfView } from '@/lib/report-view'
-import { getPersonSplits, workSplitKey } from '@/lib/work-split'
+import { getPersonSplits, getWorkSplits, workSplitKey } from '@/lib/work-split'
 import { shanghaiRangeWindow } from '@/lib/today'
 import {
   getWorkerOutput,
@@ -279,38 +279,53 @@ async function personOutput(
   stage: Stage | undefined,
   showMoney: boolean,
 ): Promise<PersonRow[]> {
-  const entries = await getPersonSplits()
+  const [entries, workSplits] = await Promise.all([getPersonSplits(), getWorkSplits()])
   // 每件多少钱 —— 底漆、面漆是喷漆里的小步 (还有操机试过的正面、反面), 价钱按那一道拿。
   const eventStage = (st: string) => stageOfRecordedStep(st) ?? st
   const inWindow = (at?: string) => !!at && at >= window.from && at < window.to
-  const shown = entries.filter(
-    (e) => (!stage || eventStage(e.stage) === stage) && e.shares.some((sh) => inWindow(sh.at)),
+  // 候选: 这一道的、最近报过的 (完成的那一道落在哪天要看完成时间, 先放宽三个月捞)。
+  const since = new Date(Date.parse(window.from) - 90 * 86400000).toISOString()
+  const candidates = entries.filter(
+    (e) => (!stage || eventStage(e.stage) === stage) && e.shares.some((sh) => !!sh.at && sh.at >= since),
   )
-  const keys = shown.map((e) => ({ partId: e.partId, stage: eventStage(e.stage) }))
-  const [per, caps] = await Promise.all([
-    showMoney ? getPerPieceValues(keys) : Promise.resolve(new Map<string, number>()),
-    getStageDoneCaps(keys),
-  ])
-  // 跟账号那张表对得上 (于海伟 2026-12-05: 11 月操机个人报工比账号多):
-  //   这一道撤销回去、没报数的 —— 个人那份不算 (撤销以前不连个人那份一起撤);
-  //   几个人填的件数加起来超过零件数 (做完的) / 已报的数 (进行中的) —— 按比例
-  //   缩回去, 不多算。
-  const scaleOf = (e: (typeof shown)[number]): number => {
-    const c = caps.get(workSplitKey(e.partId, eventStage(e.stage)))
-    if (!c) return 0
-    const cap = c.done ? (e.part?.qty ?? Infinity) : c.doneQty
+  const caps = await getStageDoneCaps(
+    candidates.map((e) => ({ partId: e.partId, stage: eventStage(e.stage) })),
+  )
+  // 跟账号那张表同一个口径 (于海伟 2026-12-05 / 12-09: 个人报工比账号多):
+  //   做完的那一道 —— 按点完成那天算 (账号就是这么算的), 不按选人那天: 事后补
+  //     选人不会跑到别的月份。之前几天边做边报、账号那天已经算过的件数扣掉。
+  //   还在做的 —— 报了几件按报的那天算, 最多算到已报的件数。
+  //   撤销回去没报数的 —— 不算。几个人填的件数加起来超过上限的按比例缩回去。
+  type Placed = { e: (typeof candidates)[number]; scale: number; anchor?: string }
+  const placed: Placed[] = []
+  for (const e of candidates) {
+    const key = workSplitKey(e.partId, eventStage(e.stage))
+    const c = caps.get(key)
+    if (!c) continue
     const claimed = e.shares.reduce((t, sh) => t + sh.qty, 0)
-    if (!(cap > 0) || !(claimed > 0)) return 0
-    return Math.min(1, cap / claimed)
+    if (!(claimed > 0)) continue
+    if (c.done) {
+      if (!inWindow(c.finishedAt)) continue
+      const earlier = (workSplits[key] ?? [])
+        .filter((sh) => !!sh.at && sh.at < window.from)
+        .reduce((t, sh) => t + sh.qty, 0)
+      const cap = Math.max(0, (e.part?.qty ?? claimed) - earlier)
+      if (cap > 0) placed.push({ e, scale: Math.min(1, cap / claimed), anchor: c.finishedAt })
+    } else if (c.doneQty > 0) {
+      placed.push({ e, scale: Math.min(1, c.doneQty / claimed) })
+    }
   }
+  const per = showMoney
+    ? await getPerPieceValues(placed.map(({ e }) => ({ partId: e.partId, stage: eventStage(e.stage) })))
+    : new Map<string, number>()
   const byName = new Map<string, PersonRow>()
   // 底漆、面漆 / 正面、反面是分开记的 —— 选「喷漆」/「操机」时一起列出来。
-  for (const e of shown) {
-    const scale = scaleOf(e)
-    if (scale <= 0) continue
+  for (const { e, scale, anchor } of placed) {
     for (const raw of e.shares) {
-      const sh = { ...raw, qty: Math.round(raw.qty * scale * 100) / 100 }
-      if (!sh.at || !inWindow(sh.at)) continue
+      const at = anchor ?? raw.at
+      if (!at || !inWindow(at)) continue
+      const sh = { ...raw, at, qty: Math.round(raw.qty * scale * 100) / 100 }
+      if (!(sh.qty > 0)) continue
       let p = byName.get(sh.name)
       if (!p) {
         p = { name: sh.name, finishes: 0, pieces: 0, valueCny: 0, lastTs: sh.at, items: [] }

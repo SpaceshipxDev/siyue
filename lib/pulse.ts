@@ -1161,7 +1161,7 @@ export async function getPersonReconcile(
   stage?: Stage,
 ): Promise<ReconcileRow[]> {
   const stages = stage ? [stage] : ['操机', '车铣', '喷漆']
-  const entries = await getPersonSplits()
+  const [entries, workSplits] = await Promise.all([getPersonSplits(), getWorkSplits()])
   // 零件::工序 → 分到个人的件数 (小步折一半)。
   const claimed = new Map<string, number>()
   for (const e of entries) {
@@ -1199,11 +1199,18 @@ export async function getPersonReconcile(
       a = { actor, totalCny: 0, assignedCny: 0, unassigned: [] }
       byActor.set(actor, a)
     }
-    const value = Number(e.value_cny ?? 0)
     const partQty = Number(e.part_qty ?? 0)
     const k = workSplitKey(e.part_id as string, e.stage as string)
-    const got = Math.min(claimed.get(k) ?? 0, partQty)
-    const assigned = partQty > 0 ? (value * got) / partQty : 0
+    // 之前几天边做边报、账号那天已经算过的件数 —— 这段时间里账号只算剩下的,
+    // 个人也一样 (跟报工统计同一个口径)。
+    const earlier = (workSplits[k] ?? [])
+      .filter((sh) => !!sh.at && sh.at < window.from)
+      .reduce((t, sh) => t + sh.qty, 0)
+    const left = Math.max(0, partQty - earlier)
+    const per = partQty > 0 ? Number(e.value_cny ?? 0) / partQty : 0
+    const value = per * left
+    const got = Math.min(claimed.get(k) ?? 0, left)
+    const assigned = per * got
     a.totalCny += value
     a.assignedCny += assigned
     if (got > 0) picking.add(actor)
@@ -1214,7 +1221,7 @@ export async function getPersonReconcile(
         jobNo: (e.job_no as string | null) ?? '',
         partName: (e.part_name as string | null) ?? '',
         stage: e.stage as string,
-        qty: Math.round((partQty - got) * 100) / 100,
+        qty: Math.round((left - got) * 100) / 100,
         valueCny: Math.round(rest * 100) / 100,
         at: e.ts as string,
       })
@@ -1238,8 +1245,8 @@ export async function getPersonReconcile(
  */
 export async function getStageDoneCaps(
   keys: { partId: string; stage: string }[],
-): Promise<Map<string, { done: boolean; doneQty: number }>> {
-  const out = new Map<string, { done: boolean; doneQty: number }>()
+): Promise<Map<string, { done: boolean; doneQty: number; finishedAt?: string }>> {
+  const out = new Map<string, { done: boolean; doneQty: number; finishedAt?: string }>()
   const want = new Set(keys.map((k) => workSplitKey(k.partId, k.stage)))
   const stages = [...new Set(keys.map((k) => k.stage))]
   const ids = [...new Set(keys.map((k) => k.partId))]
@@ -1247,7 +1254,7 @@ export async function getStageDoneCaps(
   const rows = await fetchInChunks(ids, async (chunk) => {
     const r = await supabase
       .from('part_stages')
-      .select('part_id, stage, status, done_qty')
+      .select('part_id, stage, status, done_qty, finished_at')
       .in('part_id', chunk)
       .in('stage', stages)
     if (r.error) {
@@ -1259,7 +1266,7 @@ export async function getStageDoneCaps(
   for (const r of rows) {
     const k = workSplitKey(r.part_id as string, r.stage as string)
     if (!want.has(k)) continue
-    out.set(k, { done: r.status === 'done', doneQty: Number(r.done_qty ?? 0) })
+    out.set(k, { done: r.status === 'done', doneQty: Number(r.done_qty ?? 0), finishedAt: (r.finished_at as string | null) ?? undefined })
   }
   return out
 }
