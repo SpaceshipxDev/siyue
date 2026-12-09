@@ -10,6 +10,7 @@ import {
   getStationDetailByOrder,
   getPerPieceValues,
   getStageDoneCaps,
+  getPersonReconcile,
   getReportActorNames,
   type OrderDetail,
   type WorkerOutputRow,
@@ -186,7 +187,10 @@ export async function GET(request: Request): Promise<Response> {
     }
 
     // Summary: the people list (hero) + stuck (bottom, station-scoped only).
-    const [people, stuck, persons] = await Promise.all([
+    // 班组对账 (lib/pulse getPersonReconcile) —— 只给看得到钱的人, 只在全部 /
+    // 操机 / 车铣 / 喷漆这几种视图上算。
+    const wantReconcile = showMoney && !multi && (!stage || PICK_WORKER_STAGES.includes(stage))
+    const [people, stuck, persons, reconcile] = await Promise.all([
       multi
         ? Promise.all(stages!.map((s) => getWorkerOutput(window, s))).then(mergeWorkers)
         : getWorkerOutput(window, stage),
@@ -198,10 +202,11 @@ export async function GET(request: Request): Promise<Response> {
         : !stage || PICK_WORKER_STAGES.includes(stage)
           ? personOutput(window, stage, showMoney)
           : Promise.resolve([]),
+      wantReconcile ? getPersonReconcile(window, stage).catch(() => []) : Promise.resolve([]),
     ])
     if (!showMoney) for (const p of people) p.valueCny = 0
     return Response.json(
-      { ok: true, people, stuck, stuckDays: STUCK_DAYS, showMoney, persons },
+      { ok: true, people, stuck, stuckDays: STUCK_DAYS, showMoney, persons, reconcile },
       { headers: { 'cache-control': 'no-store' } },
     )
   } catch (e) {

@@ -56,6 +56,13 @@ type PersonOut = {
   }[]
   valueCny: number
 }
+/** 班组对账 —— 一个班组账号: 账号记了多少钱、分到个人多少、没选人的那几道。 */
+type ReconcileOut = {
+  actor: string
+  totalCny: number
+  assignedCny: number
+  unassigned: { jobId: string; jobNo: string; partName: string; stage: string; qty: number; valueCny: number; at: string }[]
+}
 type StuckPart = {
   partId: string
   partName: string
@@ -128,6 +135,7 @@ export function ReportClient({
 
   const [people, setPeople] = useState<Person[]>([])
   const [persons, setPersons] = useState<PersonOut[]>([])
+  const [reconcile, setReconcile] = useState<ReconcileOut[]>([])
   const [stuck, setStuck] = useState<StuckPart[]>([])
   const [stuckDays, setStuckDays] = useState(5)
   const [loading, setLoading] = useState(true)
@@ -192,6 +200,7 @@ export function ReportClient({
         if (!d.ok) throw new Error(d.error || '加载失败')
         setPeople(d.people ?? [])
         setPersons(d.persons ?? [])
+        setReconcile(d.reconcile ?? [])
         setStuck(d.stuck ?? [])
         setStuckDays(d.stuckDays ?? 5)
       })
@@ -324,6 +333,11 @@ export function ReportClient({
         canFix={canFix}
         onChanged={onChanged}
       />
+
+      {/* 班组对账 —— 账号报工 = 分到个人 + 没选人 (于海伟 2026-12-09)。 */}
+      {showMoney && (
+        <ReconcileBlock rows={worker ? reconcile.filter((r) => r.actor === worker) : reconcile} />
+      )}
 
       {/* ② 停留超期 — quiet, at the bottom, station-scoped (not a person's). */}
       {stage && !worker && stuck.length > 0 && <StuckBlock stage={stage} stuck={stuck} stuckDays={stuckDays} />}
@@ -580,7 +594,8 @@ function PersonOutputList({
 }) {
   const [open, setOpen] = useState<string | null>(null)
   if (persons.length === 0) return null
-  const cols = 'grid-cols-[1fr_120px_110px]'
+  // 看得到钱的多一列金额 —— 好跟账号那张、下面的班组对账对着看。
+  const cols = showMoney ? 'grid-cols-[1fr_120px_110px_110px]' : 'grid-cols-[1fr_120px_110px]'
   return (
     <section>
       <div className="mb-3 flex items-baseline gap-2">
@@ -594,6 +609,7 @@ function PersonOutputList({
         <div className={`grid ${cols} gap-x-6 border-b border-[var(--color-border)] bg-[var(--color-surface)] px-3 py-2`}>
           <span className="label">姓名</span>
           <span className="label text-right">完成工序</span>
+          {showMoney && <span className="label text-right">{valueLabel(showRate)}</span>}
           <span className="label text-right">最后</span>
         </div>
         <ul>
@@ -617,6 +633,9 @@ function PersonOutputList({
                     <span className="text-[16px] font-semibold text-[var(--color-ink)]">{NUM.format(p.finishes)}</span>
                     <span className="ml-1.5 text-[11px] text-[var(--color-ink-3)]">· {NUM.format(p.pieces)} 件</span>
                   </span>
+                  {showMoney && (
+                    <span className="text-right text-[14px] tabular-nums text-[var(--color-ink-2)]">{formatCny(p.valueCny)}</span>
+                  )}
                   <span className="text-right label tabular-nums text-[var(--color-ink-3)]">{fmtTs(p.lastTs)}</span>
                 </button>
                 {active && (
@@ -649,6 +668,82 @@ function PersonOutputList({
                             onChanged={onChanged}
                           />
                         ) : null}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </li>
+            )
+          })}
+        </ul>
+      </div>
+    </section>
+  )
+}
+
+// --- 班组对账 -------------------------------------------------------------------
+//
+// 班组账号 (金属操机、塑料操机那几个) 按 ✓ 时可以选人, 也可以跳过。选了人的那
+// 份进个人报工, 跳过的只记在账号上 —— 两张表的数差的就是这一块。这里一个账号
+// 一行: 账号报工 = 分到个人 + 没选人, 点开看没选人的是哪几道, 去工单上补分工。
+function ReconcileBlock({ rows }: { rows: ReconcileOut[] }) {
+  const [open, setOpen] = useState<string | null>(null)
+  if (rows.length === 0) return null
+  const cols = 'grid-cols-[1fr_120px_120px_120px]'
+  return (
+    <section>
+      <div className="mb-3 flex items-baseline gap-2">
+        <h2 className="text-[13px] font-medium tracking-tight text-[var(--color-ink-2)]">班组对账</h2>
+        <span className="label text-[var(--color-ink-3)]">账号报工 = 分到个人 + 没选人（按 ✓ 时跳过了）</span>
+      </div>
+      <div className="rounded-[2px] border border-[var(--color-border)] overflow-hidden">
+        <div className={`grid ${cols} gap-x-6 border-b border-[var(--color-border)] bg-[var(--color-surface)] px-3 py-2`}>
+          <span className="label">账号</span>
+          <span className="label text-right">账号报工</span>
+          <span className="label text-right">分到个人</span>
+          <span className="label text-right">没选人</span>
+        </div>
+        <ul>
+          {rows.map((r) => {
+            const active = open === r.actor
+            const rest = Math.round((r.totalCny - r.assignedCny) * 100) / 100
+            return (
+              <li key={r.actor} className="border-b border-[var(--color-border)] last:border-0">
+                <button
+                  type="button"
+                  onClick={() => setOpen(active ? null : r.actor)}
+                  aria-expanded={active}
+                  disabled={r.unassigned.length === 0}
+                  className={`grid ${cols} w-full gap-x-6 items-baseline px-3 py-3 text-left transition-colors ${
+                    active ? 'bg-[var(--color-active-bg)]' : 'hover:bg-[var(--color-surface)]'
+                  }`}
+                >
+                  <span className="flex items-baseline gap-2 min-w-0">
+                    {r.unassigned.length > 0 && <Caret open={active} />}
+                    <span className="truncate text-[15px] text-[var(--color-ink)]">{r.actor}</span>
+                  </span>
+                  <span className="text-right text-[14px] font-semibold tabular-nums text-[var(--color-ink)]">{formatCny(r.totalCny)}</span>
+                  <span className="text-right text-[14px] tabular-nums text-[var(--color-ink-2)]">{formatCny(r.assignedCny)}</span>
+                  <span
+                    className={`text-right text-[14px] tabular-nums ${rest > 0 ? 'font-medium text-[var(--color-warning)]' : 'text-[var(--color-ink-3)]'}`}
+                  >
+                    {rest > 0 ? `${formatCny(rest)} · ${r.unassigned.length} 道` : '—'}
+                  </span>
+                </button>
+                {active && (
+                  <ul className="flex flex-col gap-0.5 bg-[var(--color-surface)] px-3 md:px-5 py-3 border-t border-[var(--color-border)]">
+                    {r.unassigned.map((it, i) => (
+                      <li key={`${it.jobId}-${it.partName}-${it.at}-${i}`} className="flex items-baseline gap-2.5 text-[12.5px] text-[var(--color-ink-2)]">
+                        <span className="text-[var(--color-success)]">{it.stage}</span>
+                        {it.jobId ? (
+                          <Link href={`/jobs/${it.jobId}`} className="tabular-nums text-[var(--color-ink-3)] hover:text-[var(--color-ink)] hover:underline">
+                            {it.jobNo || '—'}
+                          </Link>
+                        ) : null}
+                        <span className="truncate text-[var(--color-ink)]">{it.partName || '—'}</span>
+                        <span className="tabular-nums text-[var(--color-ink-3)]">×{NUM.format(it.qty)}</span>
+                        <span className="tabular-nums text-[var(--color-warning)]">{formatCny(it.valueCny)}</span>
+                        <span className="ml-auto shrink-0 tabular-nums text-[var(--color-ink-4)]">{fmtTs(it.at)}</span>
                       </li>
                     ))}
                   </ul>

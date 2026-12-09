@@ -1132,6 +1132,105 @@ async function fetchInChunks<T>(
 }
 
 /**
+ * 班组对账 (于海伟 2026-12-09: 金属操机、塑料操机几个账号, 个人报工金额和班组
+ * 对不上) —— 这段时间每个账号在操机 / 车铣 / 喷漆上完成的那几道: 账号记了多少
+ * 钱, 其中按 ✓ 时选了人、分到个人的有多少, 剩下的就是「没选人」(跳过了), 只
+ * 记在账号上。没选人的逐条列出来, 好去补。只列用过「选人」的账号 (班组账号)。
+ *
+ * 分到个人的那份跟个人报工同一个口径: 几个人填的件数加起来最多算到零件数; 喷
+ * 漆的底漆、面漆各是那一道的一半。
+ */
+export type ReconcileItem = {
+  jobId: string
+  jobNo: string
+  partName: string
+  stage: string
+  qty: number
+  valueCny: number
+  at: string
+}
+export type ReconcileRow = {
+  actor: string
+  totalCny: number
+  assignedCny: number
+  unassigned: ReconcileItem[]
+}
+
+export async function getPersonReconcile(
+  window: { from: string; to: string },
+  stage?: Stage,
+): Promise<ReconcileRow[]> {
+  const stages = stage ? [stage] : ['操机', '车铣', '喷漆']
+  const entries = await getPersonSplits()
+  // 零件::工序 → 分到个人的件数 (小步折一半)。
+  const claimed = new Map<string, number>()
+  for (const e of entries) {
+    const step = stageOfRecordedStep(e.stage)
+    const k = workSplitKey(e.partId, step ?? e.stage)
+    const q = e.shares.reduce((t, sh) => t + sh.qty, 0) * (step ? 0.5 : 1)
+    claimed.set(k, (claimed.get(k) ?? 0) + q)
+  }
+  const rows: AnyRow[] = []
+  for (let offset = 0; offset < 50000; offset += 1000) {
+    const r = await supabase
+      .from('worker_stage_events')
+      .select('ts, job_id, job_no, part_id, part_name, stage, actor_name, part_qty, value_cny')
+      .eq('kind', 'finished')
+      .in('stage', stages)
+      .gte('ts', window.from)
+      .lt('ts', window.to)
+      .order('ts', { ascending: true })
+      .range(offset, offset + 999)
+    if (r.error) {
+      if (isSchemaLagError(r.error)) break
+      throw r.error
+    }
+    const batch = (r.data ?? []) as AnyRow[]
+    rows.push(...batch)
+    if (batch.length < 1000) break
+  }
+  await applyFamilyValues(rows)
+  const byActor = new Map<string, ReconcileRow>()
+  const picking = new Set<string>() // 用过「选人」的账号
+  for (const e of rows) {
+    const actor = ((e.actor_name as string | null) ?? '—').trim() || '—'
+    let a = byActor.get(actor)
+    if (!a) {
+      a = { actor, totalCny: 0, assignedCny: 0, unassigned: [] }
+      byActor.set(actor, a)
+    }
+    const value = Number(e.value_cny ?? 0)
+    const partQty = Number(e.part_qty ?? 0)
+    const k = workSplitKey(e.part_id as string, e.stage as string)
+    const got = Math.min(claimed.get(k) ?? 0, partQty)
+    const assigned = partQty > 0 ? (value * got) / partQty : 0
+    a.totalCny += value
+    a.assignedCny += assigned
+    if (got > 0) picking.add(actor)
+    const rest = value - assigned
+    if (rest > 0.005)
+      a.unassigned.push({
+        jobId: (e.job_id as string) ?? '',
+        jobNo: (e.job_no as string | null) ?? '',
+        partName: (e.part_name as string | null) ?? '',
+        stage: e.stage as string,
+        qty: Math.round((partQty - got) * 100) / 100,
+        valueCny: Math.round(rest * 100) / 100,
+        at: e.ts as string,
+      })
+  }
+  return [...byActor.values()]
+    .filter((a) => picking.has(a.actor))
+    .map((a) => ({
+      ...a,
+      totalCny: Math.round(a.totalCny * 100) / 100,
+      assignedCny: Math.round(a.assignedCny * 100) / 100,
+      unassigned: a.unassigned.sort((x, y) => y.at.localeCompare(x.at)),
+    }))
+    .sort((x, y) => y.totalCny - x.totalCny)
+}
+
+/**
  * 这几个零件的这几道现在做到哪了 —— 个人报工统计用 (于海伟 2026-12-05: 11 月操
  * 机个人报工比账号多)。键是 workSplitKey(partId, stage), 值是这一道还算数的件
  * 数上限: 做完了是零件数 (partQty 由调用方给), 进行中是已经报了的件数, 没开
