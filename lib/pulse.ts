@@ -205,6 +205,8 @@ export type WorkerStageEvent = {
   shared?: boolean
   /** 在制 — 报了几件, 这道工序还没做完。 */
   pending?: boolean
+  /** 在制那几件所在零件的总件数 —— 改在制金额时按比例换算成整道的金额。 */
+  fullQty?: number
   /** 金额是于海伟手改过的 (lib/report-value)。 */
   edited?: boolean
   /** 这一条分了工, 金额只是这个人那一份 —— 整条的金额去别处改。 */
@@ -868,6 +870,7 @@ export async function getWorkerTimeline(opts: {
       shared: true,
       pending: true,
       partQty: p.qty,
+      fullQty: Number(p.row.part_qty ?? 0) || undefined,
       valueCny: Math.round(p.valueCny * 100) / 100,
     })
   }

@@ -86,6 +86,8 @@ type DrillComponent = {
   partId?: string
   shared?: boolean
   pending?: boolean
+  /** 在制那几件所在零件的总件数 —— 改在制金额时换算成整道的金额。 */
+  fullQty?: number
   /** 金额于海伟手改过 (lib/report-value)。 */
   edited?: boolean
   /** 分了工, 金额只是这个人那一份。 */
@@ -472,7 +474,21 @@ function Drill({
   // 只有一条就直接改; 好几条的, 点一下才在每条后面摊开各自的金额。
   const fixMoney = canFix && showMoney
   const [spread, setSpread] = useState<string | null>(null)
-  const canEditLine = (c: DrillComponent) => !!c.partId && !c.shared && !c.split && !c.pending
+  // 在制那几行也能改 (于海伟 2026-12-13: 这个价格改不了) —— 改的还是这一道整
+  // 道的金额 (lib/report-value), 填的是这几件的钱, 按件数比例换算过去; 这一道
+  // 做完了, 剩下的件也按这个价算。
+  const canEditLine = (c: DrillComponent) =>
+    !!c.partId && !c.split && (c.pending ? !!c.fullQty && c.qty > 0 : !c.shared)
+  const saveLine = (c: DrillComponent, valueCny: number | null) =>
+    mutate({
+      kind: 'setReportValue',
+      partId: c.partId,
+      stage: c.stage,
+      valueCny:
+        valueCny !== null && c.pending && c.fullQty && c.qty > 0
+          ? Math.round(((valueCny * c.fullQty) / c.qty) * 100) / 100
+          : valueCny,
+    })
   return (
     <div className="bg-[var(--color-surface)] px-3 md:px-5 py-4 border-t border-[var(--color-border)]">
       {jobs === undefined ? (
@@ -498,9 +514,7 @@ function Drill({
                         value={j.valueCny}
                         edited={!!j.components[0].edited}
                         editable
-                        onSave={(valueCny) =>
-                          mutate({ kind: 'setReportValue', partId: j.components[0].partId, stage: j.components[0].stage, valueCny })
-                        }
+                        onSave={(valueCny) => saveLine(j.components[0], valueCny)}
                         onChanged={onChanged}
                       />
                     </>
@@ -541,9 +555,7 @@ function Drill({
                         value={c.valueCny}
                         edited={!!c.edited}
                         editable={canEditLine(c)}
-                        onSave={(valueCny) =>
-                          mutate({ kind: 'setReportValue', partId: c.partId, stage: c.stage, valueCny })
-                        }
+                        onSave={(valueCny) => saveLine(c, valueCny)}
                         onChanged={onChanged}
                       />
                     )}
