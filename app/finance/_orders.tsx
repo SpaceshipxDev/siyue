@@ -13,12 +13,14 @@ import { showToast } from '@/app/_toast'
 
 // 金额和零件合计对不上 (于海伟 2026-12-08) —— 零件定了价, 订单金额却没跟着合
 // 起来 (手填过占位的 0.1、没填、或者零件后来改了价)。差一分以内算对得上。
-// 采购超标 (于海伟 2026-12-14) —— 这张单的采购金额超过订单额的 30%。订单额没定
-// 的算不出来, 不标。
-const BUY_LIMIT = 0.3
-function buyOver(r: OrderLedgerRow): boolean {
-  return !!r.amountCny && r.amountCny > 0 && r.procurementCny > r.amountCny * BUY_LIMIT
+// 采购 / 外协超标 (于海伟 2026-12-14) —— 这张单的采购或外协金额超过订单额的
+// 30%。订单额没定的算不出来, 不标。
+const COST_LIMIT = 0.3
+function costOver(r: OrderLedgerRow, cost: number): boolean {
+  return !!r.amountCny && r.amountCny > 0 && cost > r.amountCny * COST_LIMIT
 }
+const buyOver = (r: OrderLedgerRow) => costOver(r, r.procurementCny)
+const wxOver = (r: OrderLedgerRow) => costOver(r, r.outsourceCny)
 
 function amountMismatch(r: OrderLedgerRow): boolean {
   if (!(r.partsTotalCny && r.partsTotalCny > 0)) return false
@@ -75,6 +77,7 @@ export function OrderLedger({
   const [q, setQ] = useState('')
   const [onlyMismatch, setOnlyMismatch] = useState(false)
   const [onlyBuyOver, setOnlyBuyOver] = useState(false)
+  const [onlyWxOver, setOnlyWxOver] = useState(false)
   const [page, setPage] = useState(1)
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set())
 
@@ -119,8 +122,12 @@ export function OrderLedger({
   })
   const mismatchCount = inScope.filter(amountMismatch).length
   const buyOverCount = inScope.filter(buyOver).length
+  const wxOverCount = inScope.filter(wxOver).length
   const filtered = inScope.filter(
-    (r) => (!onlyMismatch || amountMismatch(r)) && (!onlyBuyOver || buyOver(r)),
+    (r) =>
+      (!onlyMismatch || amountMismatch(r)) &&
+      (!onlyBuyOver || buyOver(r)) &&
+      (!onlyWxOver || wxOver(r)),
   )
 
   // Rollup over the FILTERED set — the stats always describe what the sheet
@@ -266,6 +273,24 @@ export function OrderLedger({
         )}
 
         <div className="ml-auto flex items-center gap-6">
+          {/* 外协超过订单额 30% 的单 —— 有才露出来, 点一下只看它们。 */}
+          {(wxOverCount > 0 || onlyWxOver) && (
+            <button
+              type="button"
+              onClick={() => {
+                setOnlyWxOver((v) => !v)
+                setPage(1)
+              }}
+              title="外协金额超过订单额 30% 的单"
+              className={`rounded-[2px] border px-2.5 py-1 text-[12.5px] ${
+                onlyWxOver
+                  ? 'border-[var(--color-ink)] bg-[var(--color-ink)] text-[var(--color-surface)]'
+                  : 'border-[var(--color-border-strong)] text-[var(--color-overdue)] hover:border-[var(--color-ink)]'
+              }`}
+            >
+              外协超30% {wxOverCount}
+            </button>
+          )}
           {/* 采购超过订单额 30% 的单 —— 有才露出来, 点一下只看它们。 */}
           {(buyOverCount > 0 || onlyBuyOver) && (
             <button
@@ -356,8 +381,8 @@ export function OrderLedger({
                   colSpan={11}
                   className="py-20 text-center text-[13px] text-[var(--color-ink-3)]"
                 >
-                  {onlyBuyOver
-                    ? '这个时间段没有采购超过订单额 30% 的单'
+                  {onlyWxOver || onlyBuyOver
+                    ? `这个时间段没有${onlyWxOver && onlyBuyOver ? '外协和采购都' : onlyWxOver ? '外协' : '采购'}超过订单额 30% 的单`
                     : onlyMismatch
                     ? '这个时间段的单金额都和零件合计对得上'
                     : query
@@ -469,18 +494,11 @@ function OrderRow({
         </Td>
         <Td className="text-right whitespace-nowrap">
           <CostCell amount={row.outsourceCny} count={row.outsource.length} />
+          {wxOver(row) && <OverShare cost={row.outsourceCny} amount={row.amountCny!} what="外协" />}
         </Td>
         <Td className="text-right whitespace-nowrap">
           <CostCell amount={row.procurementCny} count={row.buys.length} />
-          {/* 采购超过订单额 30% —— 红字标出占了几成。 */}
-          {buyOver(row) && (
-            <div
-              title="采购金额超过订单额的 30%"
-              className="mt-0.5 text-[11.5px] font-medium tabular-nums text-[var(--color-overdue)]"
-            >
-              占订单 {Math.round((row.procurementCny / row.amountCny!) * 100)}%
-            </div>
-          )}
+          {buyOver(row) && <OverShare cost={row.procurementCny} amount={row.amountCny!} what="采购" />}
         </Td>
         <Td className="text-right whitespace-nowrap">
           {margin == null ? (
@@ -555,6 +573,18 @@ function MoneyCell({
     <span className="text-[13px] tabular-nums text-[var(--color-ink-2)]">
       {formatCny(amount)}
     </span>
+  )
+}
+
+// 外协 / 采购超过订单额 30% —— 金额下面红字标出占了几成。
+function OverShare({ cost, amount, what }: { cost: number; amount: number; what: string }) {
+  return (
+    <div
+      title={`${what}金额超过订单额的 30%`}
+      className="mt-0.5 text-[11.5px] font-medium tabular-nums text-[var(--color-overdue)]"
+    >
+      占订单 {Math.round((cost / amount) * 100)}%
+    </div>
   )
 }
 
