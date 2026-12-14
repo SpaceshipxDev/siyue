@@ -202,6 +202,30 @@ export function OrderLedger({
           label="成本"
           value={formatCny(totals.outsource + totals.procurement)}
           sub={`外协 ${formatCny(totals.outsource)} · 采购 ${formatCny(totals.procurement)}`}
+          sub2={
+            // 外协 / 采购超过订单额 30% 的单 —— 一进财务就看得到, 点一下只看它们。
+            <>
+              <OverCount
+                label="外协超30%"
+                count={wxOverCount}
+                on={onlyWxOver}
+                onClick={() => {
+                  setOnlyWxOver((v) => !v)
+                  setPage(1)
+                }}
+              />
+              {' · '}
+              <OverCount
+                label="采购超30%"
+                count={buyOverCount}
+                on={onlyBuyOver}
+                onClick={() => {
+                  setOnlyBuyOver((v) => !v)
+                  setPage(1)
+                }}
+              />
+            </>
+          }
         />
         <Stat
           label="毛利"
@@ -273,42 +297,6 @@ export function OrderLedger({
         )}
 
         <div className="ml-auto flex items-center gap-6">
-          {/* 外协超过订单额 30% 的单 —— 有才露出来, 点一下只看它们。 */}
-          {(wxOverCount > 0 || onlyWxOver) && (
-            <button
-              type="button"
-              onClick={() => {
-                setOnlyWxOver((v) => !v)
-                setPage(1)
-              }}
-              title="外协金额超过订单额 30% 的单"
-              className={`rounded-[2px] border px-2.5 py-1 text-[12.5px] ${
-                onlyWxOver
-                  ? 'border-[var(--color-ink)] bg-[var(--color-ink)] text-[var(--color-surface)]'
-                  : 'border-[var(--color-border-strong)] text-[var(--color-overdue)] hover:border-[var(--color-ink)]'
-              }`}
-            >
-              外协超30% {wxOverCount}
-            </button>
-          )}
-          {/* 采购超过订单额 30% 的单 —— 有才露出来, 点一下只看它们。 */}
-          {(buyOverCount > 0 || onlyBuyOver) && (
-            <button
-              type="button"
-              onClick={() => {
-                setOnlyBuyOver((v) => !v)
-                setPage(1)
-              }}
-              title="采购金额超过订单额 30% 的单"
-              className={`rounded-[2px] border px-2.5 py-1 text-[12.5px] ${
-                onlyBuyOver
-                  ? 'border-[var(--color-ink)] bg-[var(--color-ink)] text-[var(--color-surface)]'
-                  : 'border-[var(--color-border-strong)] text-[var(--color-overdue)] hover:border-[var(--color-ink)]'
-              }`}
-            >
-              采购超30% {buyOverCount}
-            </button>
-          )}
           {/* 金额和零件合计对不上的单 —— 有才露出来, 点一下只看它们。 */}
           {(mismatchCount > 0 || onlyMismatch) && (
             <button
@@ -965,7 +953,7 @@ function Stat({
   label: string
   value: string
   sub: string
-  sub2?: string
+  sub2?: ReactNode
   tone?: 'overdue'
 }) {
   return (
@@ -981,6 +969,35 @@ function Stat({
       <p className="text-[12px] text-[var(--color-ink-3)] mt-1 tabular-nums">{sub}</p>
       {sub2 && <p className="text-[12px] text-[var(--color-ink-2)] mt-0.5 tabular-nums">{sub2}</p>}
     </div>
+  )
+}
+
+function OverCount({
+  label,
+  count,
+  on,
+  onClick,
+}: {
+  label: string
+  count: number
+  on: boolean
+  onClick: () => void
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      disabled={count === 0 && !on}
+      className={`tabular-nums ${
+        on
+          ? 'font-medium text-[var(--color-ink)] underline underline-offset-2'
+          : count > 0
+            ? 'text-[var(--color-overdue)] hover:underline underline-offset-2'
+            : 'text-[var(--color-ink-3)]'
+      }`}
+    >
+      {label} {count} 单
+    </button>
   )
 }
 
