@@ -13,6 +13,13 @@ import { showToast } from '@/app/_toast'
 
 // 金额和零件合计对不上 (于海伟 2026-12-08) —— 零件定了价, 订单金额却没跟着合
 // 起来 (手填过占位的 0.1、没填、或者零件后来改了价)。差一分以内算对得上。
+// 采购超标 (于海伟 2026-12-14) —— 这张单的采购金额超过订单额的 30%。订单额没定
+// 的算不出来, 不标。
+const BUY_LIMIT = 0.3
+function buyOver(r: OrderLedgerRow): boolean {
+  return !!r.amountCny && r.amountCny > 0 && r.procurementCny > r.amountCny * BUY_LIMIT
+}
+
 function amountMismatch(r: OrderLedgerRow): boolean {
   if (!(r.partsTotalCny && r.partsTotalCny > 0)) return false
   if (r.amountCny == null) return true
@@ -67,6 +74,7 @@ export function OrderLedger({
   )
   const [q, setQ] = useState('')
   const [onlyMismatch, setOnlyMismatch] = useState(false)
+  const [onlyBuyOver, setOnlyBuyOver] = useState(false)
   const [page, setPage] = useState(1)
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set())
 
@@ -110,7 +118,10 @@ export function OrderLedger({
     return true
   })
   const mismatchCount = inScope.filter(amountMismatch).length
-  const filtered = onlyMismatch ? inScope.filter(amountMismatch) : inScope
+  const buyOverCount = inScope.filter(buyOver).length
+  const filtered = inScope.filter(
+    (r) => (!onlyMismatch || amountMismatch(r)) && (!onlyBuyOver || buyOver(r)),
+  )
 
   // Rollup over the FILTERED set — the stats always describe what the sheet
   // below shows (and what 导出 will write). 毛利 only sums 已定价 orders, but
@@ -255,6 +266,24 @@ export function OrderLedger({
         )}
 
         <div className="ml-auto flex items-center gap-6">
+          {/* 采购超过订单额 30% 的单 —— 有才露出来, 点一下只看它们。 */}
+          {(buyOverCount > 0 || onlyBuyOver) && (
+            <button
+              type="button"
+              onClick={() => {
+                setOnlyBuyOver((v) => !v)
+                setPage(1)
+              }}
+              title="采购金额超过订单额 30% 的单"
+              className={`rounded-[2px] border px-2.5 py-1 text-[12.5px] ${
+                onlyBuyOver
+                  ? 'border-[var(--color-ink)] bg-[var(--color-ink)] text-[var(--color-surface)]'
+                  : 'border-[var(--color-border-strong)] text-[var(--color-overdue)] hover:border-[var(--color-ink)]'
+              }`}
+            >
+              采购超30% {buyOverCount}
+            </button>
+          )}
           {/* 金额和零件合计对不上的单 —— 有才露出来, 点一下只看它们。 */}
           {(mismatchCount > 0 || onlyMismatch) && (
             <button
@@ -327,7 +356,9 @@ export function OrderLedger({
                   colSpan={11}
                   className="py-20 text-center text-[13px] text-[var(--color-ink-3)]"
                 >
-                  {onlyMismatch
+                  {onlyBuyOver
+                    ? '这个时间段没有采购超过订单额 30% 的单'
+                    : onlyMismatch
                     ? '这个时间段的单金额都和零件合计对得上'
                     : query
                       ? '没有匹配的订单'
@@ -441,6 +472,15 @@ function OrderRow({
         </Td>
         <Td className="text-right whitespace-nowrap">
           <CostCell amount={row.procurementCny} count={row.buys.length} />
+          {/* 采购超过订单额 30% —— 红字标出占了几成。 */}
+          {buyOver(row) && (
+            <div
+              title="采购金额超过订单额的 30%"
+              className="mt-0.5 text-[11.5px] font-medium tabular-nums text-[var(--color-overdue)]"
+            >
+              占订单 {Math.round((row.procurementCny / row.amountCny!) * 100)}%
+            </div>
+          )}
         </Td>
         <Td className="text-right whitespace-nowrap">
           {margin == null ? (
