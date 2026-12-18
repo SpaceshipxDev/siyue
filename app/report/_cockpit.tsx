@@ -474,18 +474,19 @@ function Drill({
   // 只有一条就直接改; 好几条的, 点一下才在每条后面摊开各自的金额。
   const fixMoney = canFix && showMoney
   const [spread, setSpread] = useState<string | null>(null)
-  // 在制那几行也能改 (于海伟 2026-12-13: 这个价格改不了) —— 改的还是这一道整
-  // 道的金额 (lib/report-value), 填的是这几件的钱, 按件数比例换算过去; 这一道
-  // 做完了, 剩下的件也按这个价算。
+  // 在制那几行、分了工的那几行也能改 (于海伟 2026-12-13 / 12-18: 这个价格改
+  // 不了) —— 改的还是这一道整道的金额 (lib/report-value), 填的是这几件的钱, 按
+  // 件数比例换算过去; 别人那一份、剩下的件也按这个价算。
+  const partial = (c: DrillComponent) => !!(c.pending || c.split || c.shared)
   const canEditLine = (c: DrillComponent) =>
-    !!c.partId && !c.split && (c.pending ? !!c.fullQty && c.qty > 0 : !c.shared)
+    !!c.partId && (!partial(c) || (!!c.fullQty && c.qty > 0))
   const saveLine = (c: DrillComponent, valueCny: number | null) =>
     mutate({
       kind: 'setReportValue',
       partId: c.partId,
       stage: c.stage,
       valueCny:
-        valueCny !== null && c.pending && c.fullQty && c.qty > 0
+        valueCny !== null && partial(c) && c.fullQty && c.qty > 0
           ? Math.round(((valueCny * c.fullQty) / c.qty) * 100) / 100
           : valueCny,
     })

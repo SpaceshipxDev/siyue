@@ -797,6 +797,9 @@ export async function getWorkerTimeline(opts: {
   // 这个人在一条被分工的完成里那一份 (件数 + 按件数分的钱); 没他的份 = undefined。
   const mineOf = (ev: WorkerStageEvent, actor: string, shares: WorkShare[]) =>
     splitLines(actor, ev.partQty, ev.valueCny, shares, opts).find((l) => l.name === opts.actorName)
+  // 钱按这么多件分 (同 splitLines) —— 改这一份的金额时换算回整道。
+  const totalOf = (ev: WorkerStageEvent, shares: WorkShare[]) =>
+    Math.max(ev.partQty, shares.reduce((s, sh) => s + sh.qty, 0)) || undefined
 
   const mine: WorkerStageEvent[] = []
   for (const [i, ev] of out.entries()) {
@@ -811,6 +814,7 @@ export async function getWorkerTimeline(opts: {
     mine.push({
       ...ev,
       split: true,
+      fullQty: totalOf(ev, shares),
       partQty: Math.round(own.qty * 100) / 100,
       valueCny: Math.round(own.valueCny * 100) / 100,
     })
@@ -855,6 +859,7 @@ export async function getWorkerTimeline(opts: {
     mine.push({
       ...ev,
       shared: true,
+      fullQty: totalOf(ev, shares),
       partQty: Math.round(own.qty * 100) / 100,
       valueCny: Math.round(own.valueCny * 100) / 100,
     })
