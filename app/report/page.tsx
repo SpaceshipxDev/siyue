@@ -16,6 +16,7 @@ import { today } from '@/lib/today'
 import { computePlanRates, type JobOutsource } from '@/lib/plan-rate'
 import { ReportClient } from './_cockpit'
 import { PlanRateBoard } from './_plan_board'
+import { ReportScan } from './_scan'
 import { TopBar } from '../_ui'
 
 export const dynamic = 'force-dynamic'
@@ -29,6 +30,7 @@ export const dynamic = 'force-dynamic'
 //   报工     (默认) 按工段 · 完成工序经手
 //   计划达成 (v=plan) 按工程排的时间节点, 每道工序到了那天做完了没有 ——
 //            一个月一张, 口径在 lib/plan-rate.ts。
+//   识图     (v=scan) 报工单拍照认成表, 改好了复制 / 导出 (./_scan)。
 
 type Gran = 'day' | 'week' | 'month'
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/
@@ -53,7 +55,7 @@ export default async function ReportPage({
   const user = await requireReportViewer()
   const todayStr = today()
   const sp = await searchParams
-  const view = sp?.v === 'plan' ? 'plan' : 'work'
+  const view = sp?.v === 'plan' ? 'plan' : sp?.v === 'scan' ? 'scan' : 'work'
 
   const stage: ReportView | null = isReportView(sp?.stage) ? sp.stage : null
   const gran: Gran = sp?.g === 'week' || sp?.g === 'month' ? sp.g : 'day'
@@ -70,7 +72,7 @@ export default async function ReportPage({
     <div className="flex-1 flex flex-col">
       <TopBar
         title="报工"
-        subtitle={view === 'plan' ? '计划达成' : '完成工序 · 经手'}
+        subtitle={view === 'plan' ? '计划达成' : view === 'scan' ? '识图' : '完成工序 · 经手'}
         currentTab="报工"
         role={user.role}
         defaultStage={user.defaultStage}
@@ -84,11 +86,14 @@ export default async function ReportPage({
             <div className="flex items-baseline gap-x-7">
               <ViewTab href="/report" label="报工" active={view === 'work'} />
               <ViewTab href="/report?v=plan" label="计划达成" active={view === 'plan'} />
+              <ViewTab href="/report?v=scan" label="识图" active={view === 'scan'} />
             </div>
             <p className="text-[12px] md:text-[13px] text-[var(--color-ink-3)] mt-2">
               {view === 'plan'
                 ? '按工程排的时间节点 · 每道工序到了那天做完了没有'
-                : '按工段 · 完成工序经手'}
+                : view === 'scan'
+                  ? '报工单拍照 · 认成表格 · 改好了复制或导出'
+                  : '按工段 · 完成工序经手'}
             </p>
           </div>
           {view === 'plan' && (
@@ -113,7 +118,9 @@ export default async function ReportPage({
             </div>
           )}
         </header>
-        {rates ? (
+        {view === 'scan' ? (
+          <ReportScan />
+        ) : rates ? (
           <PlanRateBoard rates={rates} />
         ) : (
           <ReportClient

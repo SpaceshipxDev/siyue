@@ -813,6 +813,91 @@ export async function extractReceiptItems(input: {
   }
 }
 
+// ─── 报工单识图 (报工 · 识图) ────────────────────────────────────────────
+//
+// 车间手写 / 打印的报工单、白板、记录本拍一张传上来, 照原样认成一张表 (于海伟
+// 2026-12-19: 上传图片能识别图片内容, 可生成表格)。表头照单子上的来, 不套固
+// 定格式 —— 各班组的单子长得都不一样。只认不记: 人看过、改过再导出。
+
+export type ExtractedTable = {
+  /** 单子上的标题 / 日期 / 班组那一行, 没有就空串 */
+  title: string
+  headers: string[]
+  rows: string[][]
+}
+
+const TABLE_SCHEMA = {
+  type: Type.OBJECT,
+  properties: {
+    title: { type: Type.STRING },
+    headers: { type: Type.ARRAY, items: { type: Type.STRING } },
+    rows: {
+      type: Type.ARRAY,
+      items: { type: Type.ARRAY, items: { type: Type.STRING } },
+    },
+  },
+  propertyOrdering: ['title', 'headers', 'rows'],
+  required: ['title', 'headers', 'rows'],
+}
+
+export async function extractTableFromImage(input: {
+  base64: string
+  mimeType: string
+}): Promise<ExtractedTable> {
+  const ai = client()
+  const system = `你是${BRAND.legalName}车间的报工录入助手。用户给你一张图：手写或打印的报工单、生产记录、交接本、白板，或者手机截图。
+
+把图上的内容整理成一张表：
+- headers 表头：单子上有表头就照抄；没有表头就按内容起简短的列名，常见的有 日期、工号、零件、工序、数量、姓名、班组、机台、工时、备注。
+- rows 每一行是一条记录，格子数和 headers 一样多，顺序对应。数字照写，不要加单位以外的字。
+- 照图上写的抄，手写字认不准的照最像的写，后面加「?」；空着的格子给空串。不要编造图上没有的内容。
+- 合计、签字、页脚这类行不要放进 rows；签字人、合计数可以写进 title。
+- title：单子的标题、日期、班组这类表头上方的信息，一行写完；没有就空串。
+- 日期统一写成 YYYY-MM-DD；只有月日时按今天 ${today()} 所在的年份补。
+图上没有可以整理的内容就给空的 headers 和 rows。只给结构化 JSON。`
+
+  const response = await ai.models.generateContent({
+    model: MODEL,
+    contents: [
+      {
+        role: 'user',
+        parts: [
+          { inlineData: { mimeType: input.mimeType, data: input.base64 } },
+          { text: '把这张图上的内容整理成一张表。' },
+        ],
+      },
+    ],
+    config: {
+      systemInstruction: system,
+      responseMimeType: 'application/json',
+      responseSchema: TABLE_SCHEMA,
+      temperature: 0.1,
+    },
+  })
+  const text = response.text
+  if (!text) throw new Error('Gemini returned empty response')
+  const o = JSON.parse(text) as { title?: unknown; headers?: unknown; rows?: unknown }
+  const str = (v: unknown) => (typeof v === 'string' ? v.trim().slice(0, 200) : typeof v === 'number' ? String(v) : '')
+  const headers = (Array.isArray(o.headers) ? o.headers : []).map(str).slice(0, 30)
+  const width = headers.length
+  const rows = (Array.isArray(o.rows) ? o.rows : [])
+    .flatMap((r): string[][] => {
+      if (!Array.isArray(r)) return []
+      const cells = r.map(str)
+      if (cells.every((c) => !c)) return []
+      const fit = width > 0 ? cells.slice(0, width) : cells
+      while (fit.length < width) fit.push('')
+      return [fit]
+    })
+    .slice(0, 300)
+  const cols = width || Math.max(0, ...rows.map((r) => r.length))
+  return {
+    title: str(o.title),
+    headers: width ? headers : Array.from({ length: cols }, (_, i) => `第${i + 1}列`),
+    rows: rows.map((r) => (r.length < cols ? [...r, ...Array(cols - r.length).fill('')] : r)),
+  }
+}
+
 // === 气泡图: 2D 图纸上的检验项 (质量 · 气泡图, lib/balloon) ===
 
 export type DrawingDim = {
