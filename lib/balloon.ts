@@ -25,6 +25,7 @@ export type Balloon = {
   measured: string[] // 实测值, 一件一格
   gauge: string // 量具
   critical?: boolean // 关键特性
+  tightened?: boolean // 加严项
 }
 
 /**
@@ -67,6 +68,9 @@ export type BalloonSheet = {
   batchNo?: string
   drawingRevision?: string
   lotQuantity?: string
+  orderNo?: string
+  partNo?: string
+  formRevision?: string
   imageUrl: string
   /** 抽检几件 —— 实测值几列。 */
   samples: number
@@ -92,6 +96,9 @@ export type BalloonSheetPatch = Partial<
     | 'batchNo'
     | 'drawingRevision'
     | 'lotQuantity'
+    | 'orderNo'
+    | 'partNo'
+    | 'formRevision'
     | 'samples'
     | 'balloons'
     | 'appearance'

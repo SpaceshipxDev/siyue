@@ -7,7 +7,7 @@ import { mutate } from '@/lib/mutate'
 import { withBase } from '@/lib/base-path'
 import { showToast } from '@/app/_toast'
 import { BRAND } from '@/lib/brand'
-import { RECEIVING_SAMPLES, REPORT_FIELDS, REPORT_TITLE, REQUIREMENT_COLUMNS, reportColumnWidths, reportDetails } from './_report-layout'
+import { FORM_META_LABELS, FORM_NOTES, FORM_REQUIREMENT_COUNT, FORM_SPEC_LABELS, REPORT_FIELDS, REPORT_TITLE, REQUIREMENT_COLUMNS, formDetails, formRows, reportColumnWidths } from './_report-layout'
 import {
   BALLOON_KINDS,
   MAX_SAMPLES,
@@ -352,6 +352,7 @@ export function BalloonEditor({
             <tr className="bg-[#faf8f2] text-[11.5px] text-[var(--color-ink-3)]">
               <th rowSpan={2} className="w-[76px] px-2 py-2 font-medium">检验项目</th>
               <th colSpan={4} className="py-1 text-center font-medium">标准规格</th>
+              <th rowSpan={2} className="w-[56px] px-2 py-2 font-medium">加严项</th>
               <th rowSpan={2} className="w-[68px] px-2 py-2 font-medium">关键特性</th>
               <th rowSpan={2} className="w-[90px] px-2 py-2 font-medium">检验方法</th>
               <th colSpan={sheet.samples} className="py-1 text-center font-medium">抽样实测</th>
@@ -414,6 +415,10 @@ export function BalloonEditor({
                   </td>
                   <td className="px-1">
                     <input aria-label="下公差" title={lim.lo && `下限 ${lim.lo}`} value={b.tolDown} onChange={(e) => patchBalloon(b.n, { tolDown: e.target.value })} className={`mono ${cell}`} />
+                  </td>
+                  <td className="text-center">
+                    <input type="checkbox" aria-label={`气泡 ${b.n} 是加严项`} checked={b.tightened === true}
+                      onChange={(e) => patchBalloon(b.n, { tightened: e.target.checked })} />
                   </td>
                   <td className="text-center">
                     <input type="checkbox" aria-label={`气泡 ${b.n} 是关键特性`} checked={b.critical === true}
@@ -582,180 +587,143 @@ async function balloonedDrawing(s: BalloonSheet): Promise<{ base64: string; w: n
 
 async function exportExcel(s: BalloonSheet) {
   const [{ default: ExcelJS }, pic] = await Promise.all([import('exceljs'), balloonedDrawing(s)])
-  if (!pic) throw new Error('图纸读取失败')
-  const FONT = '宋体'
-  const RED = 'FFC0261A'
-  const thin = { style: 'thin' as const, color: { argb: 'FF8A877F' } }
+  const font = '宋体'
+  const red = 'FFB42318'
+  const thin = { style: 'thin' as const, color: { argb: 'FF333333' } }
   const border = { top: thin, left: thin, bottom: thin, right: thin }
-
-  const samples = Array.from({ length: s.samples }, (_, i) => i + 1)
-  const receiving = Array.from({ length: RECEIVING_SAMPLES }, (_, i) => i + 1)
   const widths = reportColumnWidths(s.samples)
   const last = widths.length
+  const supplier = FORM_REQUIREMENT_COUNT + 2
+  const supplierEnd = supplier + s.samples
+  const receiving = supplierEnd + 1
 
   const wb = new ExcelJS.Workbook()
-  const ws = wb.addWorksheet('质检报表', {
+  const ws = wb.addWorksheet(REPORT_TITLE, {
     views: [{ showGridLines: false }],
-    pageSetup: { paperSize: 9, orientation: 'portrait', fitToPage: true, fitToWidth: 1, fitToHeight: 0 },
+    headerFooter: { oddFooter: '&R第 &P 页／共 &N 页' },
+    pageSetup: {
+      paperSize: 9, orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 0,
+      printTitlesRow: '4:6',
+      margins: { left: 0.3, right: 0.3, top: 0.3, bottom: 0.4, header: 0, footer: 0.15 },
+    },
   })
   ws.columns = widths.map((width) => ({ width }))
-  const columnPx = widths.map((width) => width * 7 + 5)
-  const tablePx = columnPx.reduce((total, width) => total + width, 0)
-  const scale = Math.min(tablePx / pic.w, tablePx * 0.66 / pic.h)
-  const drawingWidth = Math.max(1, Math.round(pic.w * scale))
-  const drawingHeight = Math.max(1, Math.round(pic.h * scale))
-  const rowHeight = 18
-  const rows = Math.ceil((drawingHeight * 0.75) / rowHeight)
-  let left = (tablePx - drawingWidth) / 2
-  let col = 0
-  while (left >= columnPx[col]) {
-    left -= columnPx[col]
-    col++
-  }
-  for (let i = 1; i <= rows; i++) ws.getRow(i).height = rowHeight
-  const drawingId = wb.addImage({ base64: pic.base64, extension: 'png' })
-  ws.addImage(drawingId, {
-    tl: { col: col + left / columnPx[col], row: 0 },
-    ext: { width: drawingWidth, height: drawingHeight },
-    editAs: 'oneCell',
-  })
-  let r = rows + 1
 
-  const line = (text: string, size: number, bold = false, height = 20) => {
-    r++
-    ws.mergeCells(r, 1, r, last)
-    const c = ws.getCell(r, 1)
-    c.value = text
-    c.font = { name: FONT, size, bold }
-    c.alignment = { horizontal: 'center', vertical: 'middle' }
-    ws.getRow(r).height = height
-  }
-  line(BRAND.legalName, 11)
-  line(REPORT_TITLE, 18, true, 30)
-
-  const info = reportDetails(s)
-  const cuts = [0, 1, 2, 3, 4].map((q) => Math.round((q * last) / 4))
-  for (let row = 0; row < info.length / 4; row++) {
-    r++
-    for (let q = 0; q < 4; q++) {
-      const [k, v] = info[row * 4 + q]
-      const from = cuts[q] + 1
-      const to = Math.max(from, cuts[q + 1])
-      if (to > from) ws.mergeCells(r, from, r, to)
-      const c = ws.getCell(r, from)
-      c.value = `${k}  ${v}`
-      c.font = { name: FONT, size: 10 }
-      c.alignment = { vertical: 'middle', wrapText: true }
+  function box(row: number, from: number, to: number, value: string | number,
+    { end = row, bold = false, left = false, failed = false, ruled = true, size = 10, divider = false } = {}) {
+    if (end > row || to > from) ws.mergeCellsWithoutStyle(row, from, end, to)
+    for (let r = row; r <= end; r++) {
+      for (let c = from; c <= to; c++) {
+        ws.getCell(r, c).border = ruled
+          ? { ...border, left: divider && c === from ? { ...thin, style: 'medium' } : thin }
+          : {}
+      }
     }
-    ws.getRow(r).height = 20
+    const cell = ws.getCell(row, from)
+    cell.value = value
+    cell.font = { name: font, size, bold: bold || failed, color: failed ? { argb: red } : undefined }
+    cell.alignment = { horizontal: left ? 'left' : 'center', vertical: 'middle', wrapText: true }
   }
 
-  const grid = (values: (string | number)[], opts: { bold?: boolean; red?: number[]; left?: number[] } = {}) => {
+  const unruled = { ruled: false }
+  const third = Math.floor(last / 3)
+  box(1, 1, third, BRAND.legalName, { ...unruled, left: true, bold: true })
+  box(1, third + 1, last - third, REPORT_TITLE, { ...unruled, size: 18, bold: true })
+  box(1, last - 2, last, '版本　' + (s.formRevision || ''))
+  ws.getRow(1).height = 24
+  box(2, third + 1, last, '订单号　' + (s.orderNo || '__________') + '　　　　生产批次　' + (s.batchNo || '__________'), unruled)
+  const metadata = formDetails(s)
+  FORM_META_LABELS.forEach((label, i) => {
+    const from = Math.floor(i * last / FORM_META_LABELS.length) + 1
+    const to = Math.floor((i + 1) * last / FORM_META_LABELS.length)
+    box(3, from, to, label + '　' + (metadata[i] || ''), { ...unruled, left: true })
+  })
+  ws.getRow(3).height = 24
+
+  box(4, 1, supplier - 1, '检验规范', { bold: true })
+  box(4, supplier, supplierEnd, '供应商检验', { bold: true, divider: true })
+  box(4, receiving, last, '进料检验', { bold: true, divider: true })
+  for (const [column, label] of [
+    [1, '序号'], [2, '检验项目'], [6, '加严项'], [7, '关键特性'], [8, '检查仪器及检查方法'],
+  ] as const) {
+    box(5, column, column, label, { end: 6, bold: true })
+  }
+  box(5, 3, 5, '标准规格', { bold: true })
+  box(5, supplier, supplierEnd, '样本（供应商填写）', { divider: true })
+  box(5, receiving, last, '样本（收货方填写）', { divider: true })
+  FORM_SPEC_LABELS.forEach((label, i) => box(6, i + 3, i + 3, label))
+  for (let c = supplier; c < supplierEnd; c++) box(6, c, c, c - supplier + 1, { divider: c === supplier })
+  box(6, supplierEnd, supplierEnd, 'V++')
+  for (let c = receiving; c < last - 1; c++) box(6, c, c, c - receiving + 1, { divider: c === receiving })
+  box(6, last - 1, last - 1, 'V++')
+  box(6, last, last, '检测方法')
+
+  let r = 6
+  for (const row of formRows(s)) {
     r++
-    values.forEach((v, j) => {
-      const c = ws.getCell(r, j + 1)
-      c.value = v
-      c.border = border
-      if (opts.bold) c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF3F3F3' } }
-      c.font = { name: FONT, size: 10, bold: opts.bold || opts.red?.includes(j), color: opts.red?.includes(j) ? { argb: RED } : undefined }
-      c.alignment = { horizontal: opts.left?.includes(j) ? 'left' : 'center', vertical: 'middle', wrapText: true }
-    })
-    ws.getRow(r).height = 22
-  }
-  const groupRow = r + 1
-  const supplier = 2 + REQUIREMENT_COLUMNS.length
-  const receivingStart = supplier + samples.length + 1
-  const supplierVerdict = receivingStart - 1
-  grid(widths.map(() => ''), { bold: true })
-  grid(widths.map(() => ''), { bold: true })
-  grid([
-    '', '', ...REQUIREMENT_COLUMNS.slice(1, 5).map(({ label }) => label), '', '',
-    ...samples, '', ...receiving, '', '',
-  ], { bold: true })
-  ws.mergeCells(groupRow, 1, groupRow + 2, 1)
-  ws.getCell(groupRow, 1).value = '序号'
-  for (const [label, from, to] of [
-    ['检验要求', 2, supplier - 1],
-    ['供方检验', supplier, receivingStart - 1],
-    ['进料检验', receivingStart, last],
-  ] as const) {
-    ws.mergeCells(groupRow, from, groupRow, to)
-    ws.getCell(groupRow, from).value = label
-  }
-  const subhead = groupRow + 1
-  for (const [label, from, to] of [
-    ['标准规格', 3, 6],
-    ['供方抽样', supplier, supplierVerdict - 1],
-    ['收货抽样', receivingStart, last - 2],
-  ] as const) {
-    if (from !== to) ws.mergeCells(subhead, from, subhead, to)
-    ws.getCell(subhead, from).value = label
-  }
-  for (const [label, column] of [
-    ['检验项目', 2], ['关键特性', 7], ['检验方法', 8],
-    ['判定', supplierVerdict], ['判定', last - 1], ['复检方法', last],
-  ] as const) {
-    ws.mergeCells(subhead, column, subhead + 1, column)
-    ws.getCell(subhead, column).value = label
-  }
-  for (const b of s.balloons) {
-    const ms = samples.map((_, i) => b.measured[i] ?? '')
-    const v = rowVerdict(b, s.samples)
-    const red = ms.flatMap((m, i) => (judge(b, m) === 'NG' ? [supplier - 1 + i] : []))
-    if (v === 'NG') red.push(receivingStart - 2)
-    grid([
-      b.n, b.kind, b.spec, b.nominal, b.tolUp, b.tolDown, b.critical ? '是' : '', b.gauge,
-      ...ms, v === 'NG' ? '不合格' : v === 'OK' ? '合格' : '', ...receiving.map(() => ''), '', '',
-    ], { red })
+    box(r, 1, 1, row.number)
+    if (row.categorySpan > 0) box(r, 2, 2, row.category, { end: r + row.categorySpan - 1 })
+    box(r, 3, row.mergedSpec ? 5 : 3, row.spec)
+    if (!row.mergedSpec) {
+      box(r, 4, 4, row.up)
+      box(r, 5, 5, row.down)
+    }
+    box(r, 6, 6, row.tightened ? 'Y' : '')
+    box(r, 7, 7, row.critical ? 'Y' : '')
+    box(r, 8, 8, row.method)
+    if (row.mergedSpec) {
+      box(r, supplier, supplierEnd - 1, row.note, { divider: true, failed: row.failedNote })
+    } else {
+      row.measured.forEach((value, i) => {
+        const c = supplier + i
+        box(r, c, c, value, { failed: row.failures[i], divider: i === 0 })
+      })
+    }
+    for (let c = supplierEnd; c <= last; c++) box(r, c, c, '', { divider: c === receiving })
+    const lines = row.mergedSpec
+      ? Math.max(Math.ceil(row.spec.length / 13), Math.ceil(row.note.length / (s.samples * 4)))
+      : Math.ceil(row.spec.length / 8)
+    ws.getRow(r).height = Math.max(16, lines * 12)
   }
 
-  s.appearance.forEach((a, i) => {
-    const cells = widths.map((): string | number => '')
-    cells[0] = s.balloons.length + i + 1
-    cells[1] = a.item || '外观'
-    cells[2] = a.req
-    cells[supplier - 1] = a.note
-    cells[supplierVerdict - 1] = a.result === 'OK' ? '合格' : a.result === 'NG' ? '不合格' : ''
-    grid(cells, { left: [2, supplier - 1], red: a.result === 'NG' ? [supplierVerdict - 1] : [] })
-    ws.mergeCells(r, 3, r, supplier - 1)
-    if (samples.length > 1) ws.mergeCells(r, supplier, r, supplierVerdict - 1)
-    const lines = Math.max(1, Math.ceil(a.req.length / 30), Math.ceil(a.note.length / Math.max(5, samples.length * 4)))
-    ws.getRow(r).height = Math.max(22, lines * 13)
-  })
-
-  // 备注 · 结论
-  r += 2
+  FORM_NOTES.forEach((note, i) => box(++r, 1, last, (i + 1) + '．' + note, { left: true }))
+  const middle = Math.floor(last / 2)
+  for (let i = 0; i < 2; i++) {
+    r++
+    const dates = '加严项序号　______　起始日期　__________　结束日期　__________'
+    box(r, 1, middle, dates, { left: true })
+    box(r, middle + 1, last, dates, { left: true })
+  }
+  if (s.note) {
+    box(++r, 1, last, '备注　' + s.note, { left: true })
+    ws.getRow(r).height = Math.max(16, 12 * (Math.ceil(s.note.length / 72) + s.note.split('\n').length - 1))
+  }
   const verdict = sheetVerdict(s)
-  ws.mergeCells(r, 1, r, last - 2)
-  ws.getCell(r, 1).value = `备注  ${s.note || '—'}`
-  ws.getCell(r, 1).font = { name: FONT, size: 10 }
-  ws.getCell(r, 1).alignment = { vertical: 'middle', wrapText: true }
-  ws.mergeCells(r, last - 1, r, last)
-  const vc = ws.getCell(r, last - 1)
-  vc.value = `供方结论  ${verdict || '—'}`
-  vc.font = { name: FONT, size: 12, bold: true, color: verdict === '不合格' ? { argb: RED } : undefined }
-  vc.alignment = { horizontal: 'right', vertical: 'middle' }
-  ws.getRow(r).height = 24
+  const quarter = Math.floor(last / 4)
+  box(++r, 1, quarter, '检验规范审批', { bold: true, end: r + 2 })
+  box(r, quarter + 1, middle, '客户　' + s.customer, { left: true })
+  box(r, middle + 1, last - quarter, '客户质量审核／日期　________________', { left: true })
+  box(r, last - quarter + 1, last, '收货检验结果确认', { bold: true })
+  box(++r, quarter + 1, middle, '供应商　' + (s.supplier || ''), { left: true })
+  box(r, middle + 1, last - quarter, '供应商质量审核／日期　______________', { left: true })
+  box(r, last - quarter + 1, last, '□ 合格　□ 不合格　说明　__________', { left: true })
+  box(++r, quarter + 1, middle, '供应商结论　' + (verdict || ''), { left: true, failed: verdict === '不合格' })
+  box(r, middle + 1, last - quarter, '检验员／日期　' + s.inspector + '　' + s.inspectedAt, { left: true })
+  box(r, last - quarter + 1, last, '收货检验员／日期　________________', { left: true })
+  box(++r, 1, last, '工单号　' + s.jobNo + '　　图纸编号　' + s.drawingNo + '　　材料　' + s.material, { left: true })
+  box(++r, 1, middle, '发布日期　________________', { left: true })
+  box(r, middle + 1, last, '文件编号／版本号　________________ ／ ' + (s.formRevision || '________'), { left: true })
 
-  // 签字
-  r += 2
-  const signatures = ['检验员', '供方审核', '批准', '收货复检人', '复检日期']
-  signatures.forEach((k, q) => {
-    const from = Math.round((q * last) / signatures.length) + 1
-    const to = Math.round(((q + 1) * last) / signatures.length)
-    if (to > from) ws.mergeCells(r, from, r, to)
-    const c = ws.getCell(r, from)
-    c.value = `${k}`
-    c.font = { name: FONT, size: 10 }
-    c.alignment = { vertical: 'bottom' }
-    for (let col = from; col <= to; col++) ws.getCell(r, col).border = { bottom: { style: 'thin', color: { argb: 'FF000000' } } }
-  })
-  ws.getRow(r).height = 30
-  r++
-  ws.mergeCells(r, 1, r, last)
-  ws.getCell(r, 1).value = '收货复检结论　□ 合格　□ 不合格　　异常说明'
-  ws.getCell(r, 1).font = { name: FONT, size: 10 }
-  ws.getRow(r).height = 24
+  if (pic) {
+    const drawing = wb.addWorksheet('气泡图', { views: [{ showGridLines: false }] })
+    const scale = Math.min(1, 1000 / pic.w, 720 / pic.h)
+    const drawingId = wb.addImage({ base64: pic.base64, extension: 'png' })
+    drawing.addImage(drawingId, {
+      tl: { col: 0, row: 0 },
+      ext: { width: Math.max(1, Math.round(pic.w * scale)), height: Math.max(1, Math.round(pic.h * scale)) },
+      editAs: 'oneCell',
+    })
+  }
 
   const buf = await wb.xlsx.writeBuffer()
   const url = URL.createObjectURL(
@@ -768,4 +736,5 @@ async function exportExcel(s: BalloonSheet) {
   a.click()
   a.remove()
   setTimeout(() => URL.revokeObjectURL(url), 1000)
+  if (!pic) showToast('检验报告已导出，图纸读取失败', 'warning')
 }
