@@ -70,8 +70,8 @@ export function InspectionTableHead({ editable = false }: { editable?: boolean }
         <th rowSpan={2} scope="col">加严项</th>
         <th rowSpan={2} scope="col">关键特性</th>
         <th rowSpan={2} scope="col">检查仪器及检查方法</th>
-        <th colSpan={INSPECTION_SAMPLES + 1} className={styles.divider}>样本（供应商填写）</th>
-        <th colSpan={INSPECTION_SAMPLES + 2} className={styles.divider}>样本（收货方填写）</th>
+        <th colSpan={INSPECTION_SAMPLES + 1} className={styles.divider}>供应商填写</th>
+        <th colSpan={INSPECTION_SAMPLES + 2} className={styles.divider}>收货方填写</th>
       </tr>
       <tr>
         {FORM_SPEC_LABELS.map((label) => <th key={label} scope="col">{label}</th>)}

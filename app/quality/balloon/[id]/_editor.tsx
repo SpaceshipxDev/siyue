@@ -558,6 +558,11 @@ async function exportExcel(s: BalloonSheet) {
   const supplier = FORM_REQUIREMENT_COUNT + 2
   const supplierEnd = supplier + INSPECTION_SAMPLES
   const receiving = supplierEnd + 1
+  const titleRow = pic ? 2 : 1
+  const metadataRow = titleRow + 2
+  const groupRow = metadataRow + 1
+  const sampleGroupRow = groupRow + 1
+  const columnHeaderRow = sampleGroupRow + 1
 
   const wb = new ExcelJS.Workbook()
   const ws = wb.addWorksheet(REPORT_TITLE, {
@@ -565,11 +570,21 @@ async function exportExcel(s: BalloonSheet) {
     headerFooter: { oddFooter: '&R第 &P 页／共 &N 页' },
     pageSetup: {
       paperSize: 9, orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 0,
-      printTitlesRow: '4:6',
+      printTitlesRow: `${groupRow}:${columnHeaderRow}`,
       margins: { left: 0.3, right: 0.3, top: 0.3, bottom: 0.4, header: 0, footer: 0.15 },
     },
   })
   ws.columns = widths.map((width) => ({ width }))
+
+  if (pic) {
+    const scale = Math.min(1, 1000 / pic.w, 360 / pic.h)
+    const width = Math.max(1, Math.round(pic.w * scale))
+    const height = Math.max(1, Math.round(pic.h * scale))
+    // 图片以像素计，行高以磅计。给图纸下边留一点空白。
+    ws.getRow(1).height = (height + 12) * 72 / 96
+    const drawingId = wb.addImage({ base64: pic.base64, extension: 'png' })
+    ws.addImage(drawingId, { tl: { col: 0, row: 0 }, ext: { width, height }, editAs: 'oneCell' })
+  }
 
   function box(row: number, from: number, to: number, value: string | number,
     { end = row, bold = false, left = false, failed = false, ruled = true, size = 10, divider = false } = {}) {
@@ -589,38 +604,38 @@ async function exportExcel(s: BalloonSheet) {
 
   const unruled = { ruled: false }
   const third = Math.floor(last / 3)
-  box(1, 1, third, BRAND.legalName, { ...unruled, left: true, bold: true })
-  box(1, third + 1, last - third, REPORT_TITLE, { ...unruled, size: 18, bold: true })
-  box(1, last - 2, last, '版本　' + (s.formRevision || ''))
-  ws.getRow(1).height = 24
-  box(2, third + 1, last, '订单号　' + (s.orderNo || '__________') + '　　　　生产批次　' + (s.batchNo || '__________'), unruled)
+  box(titleRow, 1, third, BRAND.legalName, { ...unruled, left: true, bold: true })
+  box(titleRow, third + 1, last - third, REPORT_TITLE, { ...unruled, size: 18, bold: true })
+  box(titleRow, last - 2, last, '版本　' + (s.formRevision || ''))
+  ws.getRow(titleRow).height = 24
+  box(titleRow + 1, third + 1, last, '订单号　' + (s.orderNo || '__________') + '　　　　生产批次　' + (s.batchNo || '__________'), unruled)
   const metadata = formDetails(s)
   metadata.forEach(([label, value], i) => {
     const from = Math.floor(i * last / metadata.length) + 1
     const to = Math.floor((i + 1) * last / metadata.length)
-    box(3, from, to, label + '　' + value, { ...unruled, left: true })
+    box(metadataRow, from, to, label + '　' + value, { ...unruled, left: true })
   })
-  ws.getRow(3).height = 24
+  ws.getRow(metadataRow).height = 24
 
-  box(4, 1, supplier - 1, '检验规范', { bold: true })
-  box(4, supplier, supplierEnd, '供应商检验', { bold: true, divider: true })
-  box(4, receiving, last, '进料检验', { bold: true, divider: true })
+  box(groupRow, 1, supplier - 1, '检验规范', { bold: true })
+  box(groupRow, supplier, supplierEnd, '供应商检验', { bold: true, divider: true })
+  box(groupRow, receiving, last, '进料检验', { bold: true, divider: true })
   for (const [column, label] of [
     [1, '序号'], [2, '检验项目'], [6, '加严项'], [7, '关键特性'], [8, '检查仪器及检查方法'],
   ] as const) {
-    box(5, column, column, label, { end: 6, bold: true })
+    box(sampleGroupRow, column, column, label, { end: columnHeaderRow, bold: true })
   }
-  box(5, 3, 5, '标准规格', { bold: true })
-  box(5, supplier, supplierEnd, '样本（供应商填写）', { divider: true })
-  box(5, receiving, last, '样本（收货方填写）', { divider: true })
-  FORM_SPEC_LABELS.forEach((label, i) => box(6, i + 3, i + 3, label))
-  for (let c = supplier; c < supplierEnd; c++) box(6, c, c, c - supplier + 1, { divider: c === supplier })
-  box(6, supplierEnd, supplierEnd, 'V++')
-  for (let c = receiving; c < last - 1; c++) box(6, c, c, c - receiving + 1, { divider: c === receiving })
-  box(6, last - 1, last - 1, 'V++')
-  box(6, last, last, '检测方法')
+  box(sampleGroupRow, 3, 5, '标准规格', { bold: true })
+  box(sampleGroupRow, supplier, supplierEnd, '供应商填写', { divider: true })
+  box(sampleGroupRow, receiving, last, '收货方填写', { divider: true })
+  FORM_SPEC_LABELS.forEach((label, i) => box(columnHeaderRow, i + 3, i + 3, label))
+  for (let c = supplier; c < supplierEnd; c++) box(columnHeaderRow, c, c, c - supplier + 1, { divider: c === supplier })
+  box(columnHeaderRow, supplierEnd, supplierEnd, 'V++')
+  for (let c = receiving; c < last - 1; c++) box(columnHeaderRow, c, c, c - receiving + 1, { divider: c === receiving })
+  box(columnHeaderRow, last - 1, last - 1, 'V++')
+  box(columnHeaderRow, last, last, '检测方法')
 
-  let r = 6
+  let r = columnHeaderRow
   for (const row of formRows(s)) {
     r++
     box(r, 1, 1, row.number)
@@ -689,16 +704,7 @@ async function exportExcel(s: BalloonSheet) {
   box(++r, 1, middle, '发布日期　' + (signoff.releasedAt || blank), { left: true })
   box(r, middle + 1, last, `文件编号／版本号　${signoff.documentNo || blank} ／ ${s.formRevision || blank}`, { left: true })
 
-  if (pic) {
-    const drawing = wb.addWorksheet('气泡图', { views: [{ showGridLines: false }] })
-    const scale = Math.min(1, 1000 / pic.w, 720 / pic.h)
-    const drawingId = wb.addImage({ base64: pic.base64, extension: 'png' })
-    drawing.addImage(drawingId, {
-      tl: { col: 0, row: 0 },
-      ext: { width: Math.max(1, Math.round(pic.w * scale)), height: Math.max(1, Math.round(pic.h * scale)) },
-      editAs: 'oneCell',
-    })
-  }
+  ws.pageSetup.printArea = `A1:${ws.getCell(r, last).address}`
 
   const buf = await wb.xlsx.writeBuffer()
   const url = URL.createObjectURL(
