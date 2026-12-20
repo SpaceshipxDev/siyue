@@ -13,7 +13,17 @@
 export const BALLOON_KINDS = ['尺寸', '形位', '粗糙度', '角度', '螺纹', '材质', '外观', '包装', '其他'] as const
 export type BalloonKind = (typeof BALLOON_KINDS)[number]
 
-export type Balloon = {
+export const SAMPLE_NUMBERS = [1, 2, 3, 4, 5] as const
+export const INSPECTION_SAMPLES = SAMPLE_NUMBERS.length
+
+export type InspectionColumns = {
+  supplierVpp?: string
+  incoming?: string[]
+  incomingVpp?: string
+  incomingMethod?: string
+}
+
+export type Balloon = InspectionColumns & {
   n: number // 气泡编号
   x: number // 气泡在图上的位置, 0~1 (占图宽的比例)
   y: number // 0~1 (占图高的比例)
@@ -32,11 +42,31 @@ export type Balloon = {
  * 外观检验 —— 图上技术要求里跟外观有关的那几条 (阳极氧化颜色、打标内容、倒角
  * 去毛刺、不允许划伤…), 一条一项, 逐项判 (于海伟 2026-11-21)。
  */
-export type AppearanceItem = {
+export type AppearanceItem = InspectionColumns & {
   item: string // 检验项目: 表面处理 / 打标 / 倒角毛刺 / 外观缺陷…
   req: string // 要求 (图上原话)
   result: '' | 'OK' | 'NG'
   note: string
+  gauge?: string
+  measured?: string[]
+  critical?: boolean
+  tightened?: boolean
+}
+
+export type TighteningPeriod = { number: string; start: string; end: string }
+
+export type InspectionSignoff = {
+  tightening?: TighteningPeriod[]
+  customerReviewer?: string
+  customerReviewedAt?: string
+  supplierReviewer?: string
+  supplierReviewedAt?: string
+  receivingResult?: '' | 'OK' | 'NG'
+  receivingNote?: string
+  receivingInspector?: string
+  receivingAt?: string
+  releasedAt?: string
+  documentNo?: string
 }
 
 export const DEFAULT_APPEARANCE: AppearanceItem[] = [
@@ -72,8 +102,9 @@ export type BalloonSheet = {
   partNo?: string
   formRevision?: string
   imageUrl: string
-  /** 抽检几件 —— 实测值几列。 */
+  /** 表单抽样数量。旧记录中的额外实测值仍保存在原行。 */
   samples: number
+  signoff?: InspectionSignoff
   balloons: Balloon[]
   appearance: AppearanceItem[]
   inspector: string // 检验员
@@ -99,7 +130,7 @@ export type BalloonSheetPatch = Partial<
     | 'orderNo'
     | 'partNo'
     | 'formRevision'
-    | 'samples'
+    | 'signoff'
     | 'balloons'
     | 'appearance'
     | 'inspector'
@@ -107,8 +138,6 @@ export type BalloonSheetPatch = Partial<
     | 'note'
   >
 >
-
-export const MAX_SAMPLES = 10
 
 export function emptyBalloon(n: number, x: number, y: number, samples: number): Balloon {
   return {
@@ -154,8 +183,8 @@ export function limits(b: Balloon): { hi: string; lo: string } {
 export function judge(b: Balloon, v: string): 'OK' | 'NG' | '' {
   const t = v.trim()
   if (!t) return ''
-  if (/^(ok|合格|√|✓|y)$/i.test(t)) return 'OK'
-  if (/^(ng|不合格|×|✗|x|n)$/i.test(t)) return 'NG'
+  const result = qualitativeResult(t)
+  if (result) return result
   const m = num(t)
   if (m === null) return ''
   const { hi, lo } = limits(b)
@@ -171,19 +200,33 @@ export function judge(b: Balloon, v: string): 'OK' | 'NG' | '' {
   return m <= cap + 1e-9 ? 'OK' : 'NG'
 }
 
-/** 这一行的判定: 有一件 NG 就是 NG; 都 OK 才 OK; 没填完就空着。 */
-export function rowVerdict(b: Balloon, samples: number): 'OK' | 'NG' | '' {
-  const vs = b.measured.slice(0, samples).map((v) => judge(b, v))
-  if (vs.includes('NG')) return 'NG'
-  if (vs.length > 0 && vs.every((v) => v === 'OK')) return 'OK'
+export function qualitativeResult(value: string): 'OK' | 'NG' | '' {
+  const t = value.trim()
+  if (/^(ok|合格|√|✓|y)$/i.test(t)) return 'OK'
+  if (/^(ng|不合格|×|✗|x|n)$/i.test(t)) return 'NG'
   return ''
+}
+
+function samplesVerdict(values: Array<'OK' | 'NG' | ''>): 'OK' | 'NG' | '' {
+  if (values.includes('NG')) return 'NG'
+  return values.every((value) => value === 'OK') ? 'OK' : ''
+}
+
+/** 这一行的判定: 有一件 NG 就是 NG; 都 OK 才 OK; 没填完就空着。 */
+export function rowVerdict(b: Balloon): 'OK' | 'NG' | '' {
+  return samplesVerdict(SAMPLE_NUMBERS.map((n) => judge(b, b.measured[n - 1] ?? '')))
+}
+
+export function appearanceVerdict(item: AppearanceItem): 'OK' | 'NG' | '' {
+  if (item.measured === undefined) return item.result
+  return samplesVerdict(SAMPLE_NUMBERS.map((n) => qualitativeResult(item.measured?.[n - 1] ?? '')))
 }
 
 /** 整张报表的结论: 尺寸或外观有一行 NG 就不合格; 每一行都 OK 才合格。 */
 export function sheetVerdict(s: BalloonSheet): '合格' | '不合格' | '' {
   const vs = [
-    ...s.balloons.map((b) => rowVerdict(b, s.samples)),
-    ...(s.appearance ?? []).map((a) => a.result),
+    ...s.balloons.map(rowVerdict),
+    ...s.appearance.map(appearanceVerdict),
   ]
   if (vs.includes('NG')) return '不合格'
   if (vs.length > 0 && vs.every((v) => v === 'OK')) return '合格'

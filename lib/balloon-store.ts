@@ -4,12 +4,14 @@ import { proxiedKeyUrl, storageKeyFromUrl } from './storage-url'
 import {
   BALLOON_KINDS,
   DEFAULT_APPEARANCE,
-  MAX_SAMPLES,
+  INSPECTION_SAMPLES,
   isAppearanceItem,
   isBalloon,
   type Balloon,
   type BalloonSheet,
   type BalloonSheetPatch,
+  type InspectionColumns,
+  type InspectionSignoff,
 } from './balloon'
 
 /*
@@ -57,11 +59,46 @@ async function writeJson(key: string, v: unknown): Promise<void> {
 const s = (v: unknown, max = 200) => (typeof v === 'string' ? v.slice(0, max) : '')
 const safeId = (id: string) => id.replace(/[^a-zA-Z0-9-]/g, '')
 
+const record = (value: unknown): Record<string, unknown> =>
+  typeof value === 'object' && value !== null ? value as Record<string, unknown> : {}
+
+function readings(value: unknown, count: number) {
+  return Array.isArray(value) ? value.slice(0, count).map((entry) => s(entry, 40)) : undefined
+}
+
+function inspectionColumns(row: InspectionColumns): InspectionColumns {
+  return {
+    supplierVpp: s(row.supplierVpp, 40),
+    incoming: readings(row.incoming, INSPECTION_SAMPLES),
+    incomingVpp: s(row.incomingVpp, 40),
+    incomingMethod: s(row.incomingMethod),
+  }
+}
+
+function inspectionSignoff(value: unknown): InspectionSignoff {
+  const o = record(value)
+  return {
+    tightening: Array.isArray(o.tightening) ? o.tightening.slice(0, 4).map((entry) => {
+      const { number, start, end } = record(entry)
+      return { number: s(number, 20), start: s(start, 10), end: s(end, 10) }
+    }) : [],
+    customerReviewer: s(o.customerReviewer),
+    customerReviewedAt: s(o.customerReviewedAt, 10),
+    supplierReviewer: s(o.supplierReviewer),
+    supplierReviewedAt: s(o.supplierReviewedAt, 10),
+    receivingResult: o.receivingResult === 'OK' || o.receivingResult === 'NG' ? o.receivingResult : '',
+    receivingNote: s(o.receivingNote),
+    receivingInspector: s(o.receivingInspector),
+    receivingAt: s(o.receivingAt, 10),
+    releasedAt: s(o.releasedAt, 10),
+    documentNo: s(o.documentNo),
+  }
+}
+
 function normalize(raw: unknown): BalloonSheet | null {
   if (typeof raw !== 'object' || raw === null) return null
   const o = raw as Record<string, unknown>
   if (typeof o.id !== 'string' || typeof o.imageUrl !== 'string') return null
-  const samples = typeof o.samples === 'number' && o.samples >= 1 ? Math.min(MAX_SAMPLES, Math.floor(o.samples)) : 3
   return {
     id: o.id,
     jobId: s(o.jobId),
@@ -79,9 +116,12 @@ function normalize(raw: unknown): BalloonSheet | null {
     partNo: s(o.partNo),
     formRevision: s(o.formRevision),
     imageUrl: o.imageUrl,
-    samples,
-    balloons: Array.isArray(o.balloons) ? o.balloons.filter(isBalloon) : [],
-    appearance: Array.isArray(o.appearance) ? o.appearance.filter(isAppearanceItem) : [],
+    samples: INSPECTION_SAMPLES,
+    signoff: inspectionSignoff(o.signoff),
+    balloons: Array.isArray(o.balloons) ? o.balloons.filter(isBalloon).map((b) => ({ ...b, ...inspectionColumns(b) })) : [],
+    appearance: Array.isArray(o.appearance) ? o.appearance.filter(isAppearanceItem).map((a) => ({
+      ...a, ...inspectionColumns(a), measured: readings(a.measured, INSPECTION_SAMPLES),
+    })) : [],
     inspector: s(o.inspector),
     inspectedAt: s(o.inspectedAt, 10),
     note: s(o.note, 1000),
@@ -172,7 +212,7 @@ export async function createBalloonSheet(input: {
     customer: input.customer ?? '',
     material: input.material ?? '',
     imageUrl: proxiedKeyUrl(key),
-    samples: 3,
+    samples: INSPECTION_SAMPLES,
     balloons: [],
     appearance: DEFAULT_APPEARANCE.map((a) => ({ ...a })),
     inspector: '',
@@ -204,13 +244,17 @@ export async function updateBalloonSheet(
       const v = patch[k]
       if (typeof v === 'string') next[k] = v.slice(0, k === 'note' ? 1000 : 200)
     }
-    if (typeof patch.samples === 'number' && patch.samples >= 1)
-      next.samples = Math.min(MAX_SAMPLES, Math.floor(patch.samples))
+    if (patch.signoff && typeof patch.signoff === 'object') next.signoff = inspectionSignoff(patch.signoff)
     if (Array.isArray(patch.appearance)) {
       next.appearance = patch.appearance
         .filter(isAppearanceItem)
         .slice(0, 60)
-        .map((a) => ({ ...a, item: a.item.slice(0, 40), req: a.req.slice(0, 200), note: a.note.slice(0, 200) }))
+        .map((a) => ({
+          ...a, ...inspectionColumns(a),
+          item: a.item.slice(0, 40), req: a.req.slice(0, 200), note: a.note.slice(0, 200),
+          gauge: s(a.gauge), critical: a.critical === true, tightened: a.tightened === true,
+          measured: readings(a.measured, INSPECTION_SAMPLES),
+        }))
     }
     if (Array.isArray(patch.balloons)) {
       next.balloons = patch.balloons
@@ -218,12 +262,14 @@ export async function updateBalloonSheet(
         .slice(0, 300)
         .map((b: Balloon) => ({
           ...b,
+          ...inspectionColumns(b),
           x: Math.min(1, Math.max(0, b.x)),
           y: Math.min(1, Math.max(0, b.y)),
           kind: BALLOON_KINDS.includes(b.kind) ? b.kind : '尺寸',
           critical: b.critical === true,
           tightened: b.tightened === true,
-          measured: b.measured.slice(0, MAX_SAMPLES).map((m) => m.slice(0, 40)),
+          // 旧表可能填过第六至第十件，保留这些原始记录。
+          measured: b.measured.slice(0, 10).map((m) => m.slice(0, 40)),
         }))
     }
     await writeJson(`${DIR}/${safeId(id)}.json`, next)

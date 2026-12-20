@@ -17,7 +17,8 @@ article.report {
   gap: 12px;
 }
 
-.titleBar h1 {
+.titleBar h1,
+.titleBar h2 {
   font-family: "Songti SC", SimSun, serif;
   font-size: 21px;
   font-weight: 600;
@@ -28,6 +29,8 @@ article.report {
   min-width: 84px;
   border: 1px solid;
   padding: 3px 5px;
+  display: flex;
+  align-items: center;
 }
 
 .order {
@@ -37,6 +40,18 @@ article.report {
   margin: 4px 0;
 }
 
+.order label,
+.details label,
+.dates label,
+.review label,
+.choices label,
+.receivingSignature label,
+.footerLine label {
+  display: flex;
+  align-items: baseline;
+  gap: 4px;
+}
+
 .details {
   display: grid;
   grid-template-columns: 1fr 1fr 1.55fr 1fr 0.85fr 0.85fr;
@@ -44,29 +59,28 @@ article.report {
   margin: 6px 0 2px;
 }
 
-.details div {
-  display: flex;
-  align-items: baseline;
-  gap: 5px;
-}
-
-.details dt {
+.details label > :first-child {
   flex-shrink: 0;
 }
 
-.details dd {
+.details label > :last-child {
   flex: 1;
   min-width: 0;
   overflow-wrap: anywhere;
 }
 
-.report table.grid {
+.report table.grid,
+.editable table.grid {
   table-layout: fixed;
+  width: 100%;
+  border-collapse: collapse;
   border: 2px solid #222;
 }
 
 .report table.grid th,
-.report table.grid td {
+.report table.grid td,
+.editable table.grid th,
+.editable table.grid td {
   border: 1px solid #333;
   padding: 2px;
   text-align: center;
@@ -89,7 +103,8 @@ article.report {
   font-weight: 600;
 }
 
-.report table.grid .divider {
+.report table.grid .divider,
+.editable table.grid .divider {
   border-left: 2px solid #222;
 }
 
@@ -121,9 +136,18 @@ article.report {
   margin-top: 2px;
 }
 
+.dates > div,
+.review > div,
+.choices,
+.receivingSignature {
+  display: flex;
+  gap: 8px;
+  align-items: baseline;
+}
+
 .approval {
   display: grid;
-  grid-template-columns: 65px 1fr 1.5fr 1.35fr 1.6fr;
+  grid-template-columns: 48px 1.35fr 1fr;
   border-top: 1px solid #333;
 }
 
@@ -135,11 +159,94 @@ article.report {
   border-left: 1px solid #333;
 }
 
+.review > div + div,
+.receipt > div {
+  margin-top: 3px;
+}
+
+.review > div > :first-child {
+  flex: 1;
+}
+
 .footerLine {
   display: flex;
+  flex-wrap: wrap;
   gap: 24px;
   border-top: 1px solid #333;
   padding: 2px 6px;
+}
+
+.editable {
+  min-width: 1120px;
+  padding: 12px;
+  background: var(--color-surface);
+  font-size: 12px;
+}
+
+.editable .grid th {
+  background: #f5f3ed;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.editable .grid td {
+  height: 34px;
+  padding: 2px 3px;
+}
+
+.editable input:not([type="checkbox"]),
+.editable textarea,
+.editable select {
+  min-width: 0;
+  border-radius: 2px;
+  background: transparent;
+  font-size: 12px;
+}
+
+.editable input:not([type="checkbox"]):focus,
+.editable textarea:focus,
+.editable select:focus {
+  outline: 1px solid var(--color-ink-4);
+  background: var(--color-bg);
+}
+
+.editable .grid input:not([type="checkbox"]),
+.editable .grid textarea,
+.editable .grid select {
+  width: 100%;
+  padding: 3px 1px;
+  text-align: center;
+}
+
+.editable .grid textarea {
+  resize: vertical;
+}
+
+.editable .heading input,
+.editable .footer input:not([type="checkbox"]),
+.editable .footer textarea {
+  border-bottom: 1px solid var(--color-border);
+  padding: 2px;
+  width: 100px;
+}
+
+.editable .details input {
+  width: 100%;
+}
+
+.editable .dates input:not([type="date"]) {
+  width: 38px;
+}
+
+.editable .remarkEntry {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin-top: 6px;
+}
+
+.editable .remarkEntry textarea {
+  flex: 1;
 }
 
 @page balloon-inspection {
