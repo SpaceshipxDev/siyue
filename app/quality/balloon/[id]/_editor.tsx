@@ -553,38 +553,35 @@ async function exportExcel(s: BalloonSheet) {
   const red = 'FFB42318'
   const thin = { style: 'thin' as const, color: { argb: 'FF333333' } }
   const border = { top: thin, left: thin, bottom: thin, right: thin }
-  const widths = REPORT_COLUMN_WIDTHS
+  const widths = [
+    5, 10, 10, 7, 7, 6, 10, 13,
+    ...SAMPLE_NUMBERS.map(() => 7), 7,
+    ...SAMPLE_NUMBERS.map(() => 7), 7, 10,
+  ]
   const last = widths.length
   const supplier = FORM_REQUIREMENT_COUNT + 2
   const supplierEnd = supplier + INSPECTION_SAMPLES
   const receiving = supplierEnd + 1
-  const titleRow = pic ? 2 : 1
+  const drawingRows = pic ? 2 : 0
+  const titleRow = drawingRows + 1
   const metadataRow = titleRow + 2
   const groupRow = metadataRow + 1
   const sampleGroupRow = groupRow + 1
   const columnHeaderRow = sampleGroupRow + 1
 
+  const margins = { left: 0.3, right: 0.3, top: 0.3, bottom: 0.4, header: 0, footer: 0.15 }
   const wb = new ExcelJS.Workbook()
   const ws = wb.addWorksheet(REPORT_TITLE, {
     views: [{ showGridLines: false }],
     headerFooter: { oddFooter: '&R第 &P 页／共 &N 页' },
     pageSetup: {
-      paperSize: 9, orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 0,
+      paperSize: 9, orientation: 'portrait', fitToPage: true, fitToWidth: 1, fitToHeight: 0,
       printTitlesRow: `${groupRow}:${columnHeaderRow}`,
-      margins: { left: 0.3, right: 0.3, top: 0.3, bottom: 0.4, header: 0, footer: 0.15 },
+      horizontalCentered: true,
+      margins,
     },
   })
   ws.columns = widths.map((width) => ({ width }))
-
-  if (pic) {
-    const scale = Math.min(1, 1000 / pic.w, 360 / pic.h)
-    const width = Math.max(1, Math.round(pic.w * scale))
-    const height = Math.max(1, Math.round(pic.h * scale))
-    // 图片以像素计，行高以磅计。给图纸下边留一点空白。
-    ws.getRow(1).height = (height + 12) * 72 / 96
-    const drawingId = wb.addImage({ base64: pic.base64, extension: 'png' })
-    ws.addImage(drawingId, { tl: { col: 0, row: 0 }, ext: { width, height }, editAs: 'oneCell' })
-  }
 
   function box(row: number, from: number, to: number, value: string | number,
     { end = row, bold = false, left = false, failed = false, ruled = true, size = 10, divider = false } = {}) {
@@ -664,9 +661,9 @@ async function exportExcel(s: BalloonSheet) {
       }
     }
     const lines = Math.max(
-      Math.ceil(row.spec.length / (row.mergedSpec ? 15 : 7)),
-      Math.ceil(row.method.length / 9),
-      Math.ceil(row.incomingMethod.length / 6),
+      Math.ceil(row.spec.length / (row.mergedSpec ? 12 : 6)),
+      Math.ceil(row.method.length / 6),
+      Math.ceil(row.incomingMethod.length / 4),
     )
     ws.getRow(r).height = Math.min(405, Math.max(16, lines * 12))
   }
@@ -688,6 +685,7 @@ async function exportExcel(s: BalloonSheet) {
   }
   const verdict = sheetVerdict(s)
   const quarter = Math.floor(last / 4)
+  for (let row = r + 1; row <= r + 3; row++) ws.getRow(row).height = 28
   box(++r, 1, quarter, '检验规范审批', { bold: true, end: r + 2 })
   box(r, quarter + 1, middle, '客户　' + s.customer, { left: true })
   box(r, middle + 1, last - quarter, `客户质量审核／日期　${signoff.customerReviewer || blank}　${signoff.customerReviewedAt || blank}`, { left: true })
@@ -703,6 +701,41 @@ async function exportExcel(s: BalloonSheet) {
   box(++r, 1, last, '工单号　' + s.jobNo + '　　图纸编号　' + s.drawingNo + '　　材料　' + s.material, { left: true })
   box(++r, 1, middle, '发布日期　' + (signoff.releasedAt || blank), { left: true })
   box(r, middle + 1, last, `文件编号／版本号　${signoff.documentNo || blank} ／ ${s.formRevision || blank}`, { left: true })
+
+  if (pic) {
+    const pixelsPerInch = 96
+    const pointsPerInch = 72
+    const paperWidth = (210 / 25.4 - margins.left - margins.right) * pixelsPerInch
+    const paperHeight = (297 / 25.4 - margins.top - margins.bottom) * pixelsPerInch
+    // 按表格缩到一页宽的比例，换算首张纸可容纳的工作表高度。
+    const columnPixels = widths.map((width) => width * 7)
+    const sheetWidth = columnPixels.reduce((total, width) => total + width, 0)
+    const printScale = Math.min(1, paperWidth / sheetWidth)
+    const pageHeight = paperHeight / printScale
+    let tablePoints = 0
+    for (let row = titleRow; row <= r; row++) {
+      tablePoints += ws.getRow(row).height ?? ws.properties.defaultRowHeight
+    }
+    const tableHeight = tablePoints * pixelsPerInch / pointsPerInch
+    const gap = 12
+    // 表格较短时给图纸更多空间，项目较多时优先留给表格。
+    const drawingHeight = Math.max(pageHeight * 0.28, Math.min(pageHeight * 0.44, pageHeight - tableHeight))
+    const scale = Math.min(1, sheetWidth / pic.w, (drawingHeight - gap) / pic.h)
+    const width = Math.max(1, Math.floor(pic.w * scale))
+    const height = Math.max(1, Math.floor(pic.h * scale))
+    const rowHeight = (height + gap) * pointsPerInch / pixelsPerInch / drawingRows
+    for (let row = 1; row <= drawingRows; row++) ws.getRow(row).height = rowHeight
+
+    const left = (sheetWidth - width) / 2
+    let col = 0
+    let offset = 0
+    while (offset + columnPixels[col] / 2 < left) {
+      offset += columnPixels[col]
+      col++
+    }
+    const drawingId = wb.addImage({ base64: pic.base64, extension: 'png' })
+    ws.addImage(drawingId, { tl: { col, row: 0 }, ext: { width, height }, editAs: 'oneCell' })
+  }
 
   ws.pageSetup.printArea = `A1:${ws.getCell(r, last).address}`
 
