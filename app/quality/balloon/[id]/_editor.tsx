@@ -7,7 +7,7 @@ import { mutate } from '@/lib/mutate'
 import { withBase } from '@/lib/base-path'
 import { showToast } from '@/app/_toast'
 import { BRAND } from '@/lib/brand'
-import { RECEIVING_SAMPLES, REPORT_TITLE, REQUIREMENT_COLUMNS, reportColumnWidths } from './_report-layout'
+import { RECEIVING_SAMPLES, REPORT_FIELDS, REPORT_TITLE, REQUIREMENT_COLUMNS, reportColumnWidths, reportDetails } from './_report-layout'
 import {
   BALLOON_KINDS,
   MAX_SAMPLES,
@@ -324,47 +324,19 @@ export function BalloonEditor({
 
       <h2 className="mb-3 text-center text-[18px] font-semibold tracking-tight">{REPORT_TITLE}</h2>
       {/* 表头信息 */}
-      <div className="mb-4 flex flex-wrap items-center gap-x-4 gap-y-2 text-[12.5px] text-[var(--color-ink-3)]">
-        {(
-          [
-            ['title', '零件名称', 'w-[180px]'],
-            ['drawingNo', '图纸编号', 'w-[140px]'],
-            ['jobNo', '工单号', 'w-[170px]'],
-            ['customer', '客户', 'w-[140px]'],
-            ['material', '材料', 'w-[110px]'],
-            ['inspector', '检验员', 'w-[90px]'],
-          ] as const
-        ).map(([k, label, w]) => (
-          <label key={k} className="flex items-center gap-1.5">
-            {label}
-            <input
-              value={sheet[k]}
-              onChange={(e) => edit({ [k]: e.target.value })}
-              className={`${field} ${w}`}
-            />
+      <div className="mb-3 grid grid-cols-2 gap-2 text-[12.5px] text-[var(--color-ink-3)] lg:grid-cols-4">
+        {REPORT_FIELDS.map(([key, label]) => (
+          <label key={key} className="flex min-w-0 items-center gap-2">
+            <span className="w-[4em] shrink-0">{label}</span>
+            {key === 'samples' ? (
+              <input type="number" min={1} max={MAX_SAMPLES} value={sheet.samples}
+                onChange={(e) => setSamples(Number(e.target.value) || 1)} className={`mono ${field} w-full min-w-0`} />
+            ) : (
+              <input type={key === 'inspectedAt' ? 'date' : 'text'} inputMode={key === 'lotQuantity' ? 'numeric' : undefined}
+                value={sheet[key] ?? ''} onChange={(e) => edit({ [key]: e.target.value })} className={`${field} w-full min-w-0`} />
+            )}
           </label>
         ))}
-        <label className="flex items-center gap-1.5">
-          检验日期
-          <input
-            type="date"
-            value={sheet.inspectedAt}
-            onChange={(e) => edit({ inspectedAt: e.target.value })}
-            className={`mono ${field}`}
-          />
-        </label>
-        <label className="flex items-center gap-1.5">
-          抽检
-          <input
-            type="number"
-            min={1}
-            max={MAX_SAMPLES}
-            value={sheet.samples}
-            onChange={(e) => setSamples(Number(e.target.value) || 1)}
-            className={`mono ${field} w-[56px] text-right`}
-          />
-          件
-        </label>
       </div>
 
       {/* 检验表 */}
@@ -372,24 +344,27 @@ export function BalloonEditor({
         <table className="w-full min-w-[900px] border-collapse text-left [&_td]:border-r [&_td]:border-[var(--color-border)] [&_th]:border [&_th]:border-[var(--color-border)]">
           <thead>
             <tr className="bg-[#f5f3ed] text-center text-[12px] text-[var(--color-ink-3)] [&_th]:font-medium">
-              <th rowSpan={2} className="w-[44px]">序号</th>
+              <th rowSpan={3} className="w-[44px]">序号</th>
               <th colSpan={REQUIREMENT_COLUMNS.length} className="py-1.5">检验要求</th>
               <th colSpan={sheet.samples + 1}>供方检验</th>
-              <th rowSpan={2} className="w-[36px]"><span className="sr-only">操作</span></th>
+              <th rowSpan={3} className="w-[36px]"><span className="sr-only">操作</span></th>
             </tr>
             <tr className="bg-[#faf8f2] text-[11.5px] text-[var(--color-ink-3)]">
-              <th className="w-[76px] px-2 py-2 font-medium">检验项目</th>
+              <th rowSpan={2} className="w-[76px] px-2 py-2 font-medium">检验项目</th>
+              <th colSpan={4} className="py-1 text-center font-medium">标准规格</th>
+              <th rowSpan={2} className="w-[68px] px-2 py-2 font-medium">关键特性</th>
+              <th rowSpan={2} className="w-[90px] px-2 py-2 font-medium">检验方法</th>
+              <th colSpan={sheet.samples} className="py-1 text-center font-medium">抽样实测</th>
+              <th rowSpan={2} className="w-[56px] px-2 py-2 text-center font-medium">判定</th>
+            </tr>
+            <tr className="bg-[#faf8f2] text-[11.5px] text-[var(--color-ink-3)]">
               <th className="w-[160px] px-2 py-2 font-medium">图上标注</th>
               <th className="w-[76px] px-2 py-2 font-medium">理论值</th>
               <th className="w-[64px] px-2 py-2 font-medium">上公差</th>
               <th className="w-[64px] px-2 py-2 font-medium">下公差</th>
-              <th className="w-[64px] px-2 py-2 font-medium">上限</th>
-              <th className="w-[64px] px-2 py-2 font-medium">下限</th>
-              <th className="w-[90px] px-2 py-2 font-medium">量具／方法</th>
               {Array.from({ length: sheet.samples }, (_, i) => (
-                <th key={i} className="w-[68px] px-2 py-2 font-medium">实测{i + 1}</th>
+                <th key={i} className="w-[68px] px-2 py-2 text-center font-medium">{i + 1}</th>
               ))}
-              <th className="w-[56px] px-2 py-2 text-center font-medium">判定</th>
             </tr>
           </thead>
           <tbody>
@@ -435,13 +410,15 @@ export function BalloonEditor({
                     <input aria-label="理论值" value={b.nominal} onChange={(e) => patchBalloon(b.n, { nominal: e.target.value })} className={`mono ${cell}`} />
                   </td>
                   <td className="px-1">
-                    <input value={b.tolUp} onChange={(e) => patchBalloon(b.n, { tolUp: e.target.value })} className={`mono ${cell}`} />
+                    <input aria-label="上公差" title={lim.hi && `上限 ${lim.hi}`} value={b.tolUp} onChange={(e) => patchBalloon(b.n, { tolUp: e.target.value })} className={`mono ${cell}`} />
                   </td>
                   <td className="px-1">
-                    <input value={b.tolDown} onChange={(e) => patchBalloon(b.n, { tolDown: e.target.value })} className={`mono ${cell}`} />
+                    <input aria-label="下公差" title={lim.lo && `下限 ${lim.lo}`} value={b.tolDown} onChange={(e) => patchBalloon(b.n, { tolDown: e.target.value })} className={`mono ${cell}`} />
                   </td>
-                  <td className="mono px-2 text-[12px] text-[var(--color-ink-3)]">{lim.hi}</td>
-                  <td className="mono px-2 text-[12px] text-[var(--color-ink-3)]">{lim.lo}</td>
+                  <td className="text-center">
+                    <input type="checkbox" aria-label={`气泡 ${b.n} 是关键特性`} checked={b.critical === true}
+                      onChange={(e) => patchBalloon(b.n, { critical: e.target.checked })} />
+                  </td>
                   <td className="px-1">
                     <input aria-label="量具或方法" value={b.gauge} onChange={(e) => patchBalloon(b.n, { gauge: e.target.value })} className={cell} />
                   </td>
@@ -484,67 +461,34 @@ export function BalloonEditor({
               )
             })}
           </tbody>
-        </table>
-      </div>
-
-      {/* 外观检验 —— 图上技术要求里跟外观有关的那几条, 识图时一起读出来; 逐项
-          点合格 / 不合格。漏的点「＋加一项」。 */}
-      <h3 className="mb-2 mt-8 text-[14px] font-semibold text-[var(--color-ink)]">外观检验</h3>
-      <div className="overflow-x-auto rounded-[2px] border border-[var(--color-border-strong)] bg-[var(--color-surface)]">
-        <table className="w-full min-w-[700px] border-collapse text-left [&_td]:border-r [&_td]:border-[var(--color-border)] [&_th]:border-r [&_th]:border-[var(--color-border)]">
-          <thead>
-            <tr className="bg-[#f5f3ed] text-[11.5px] text-[var(--color-ink-3)]">
-              <th className="w-[44px] px-2 py-2 text-center font-medium">序号</th>
-              <th className="w-[140px] px-2 py-2 font-medium">检验项目</th>
-              <th className="px-2 py-2 font-medium">要求</th>
-              <th className="w-[128px] px-2 py-2 text-center font-medium">结果</th>
-              <th className="w-[180px] px-2 py-2 font-medium">说明</th>
-              <th className="w-[28px]" />
-            </tr>
-          </thead>
-          <tbody>
+          <tbody className="[&_tr]:border-t [&_tr]:border-[var(--color-border)]">
             {sheet.appearance.map((a, i) => {
-              const set = (p: Partial<AppearanceItem>) =>
-                edit({ appearance: sheet.appearance.map((x, k) => (k === i ? { ...x, ...p } : x)) })
+              const set = (patch: Partial<AppearanceItem>) =>
+                edit({ appearance: sheet.appearance.map((x, k) => (k === i ? { ...x, ...patch } : x)) })
               return (
-                <tr key={i} className="border-t border-[var(--color-border)]">
-                  <td className="px-2 text-center text-[12px] text-[var(--color-ink-3)]">{i + 1}</td>
+                <tr key={i}>
+                  <td className="px-2 text-center text-[12px] text-[var(--color-ink-3)]">{balloons.length + i + 1}</td>
                   <td className="px-1">
-                    <input value={a.item} onChange={(e) => set({ item: e.target.value })} className={cell} />
+                    <input aria-label="外观项目" value={a.item} onChange={(e) => set({ item: e.target.value })} placeholder="外观" className={cell} />
+                  </td>
+                  <td colSpan={REQUIREMENT_COLUMNS.length - 1} className="px-1">
+                    <input aria-label="外观检验要求" value={a.req} onChange={(e) => set({ req: e.target.value })} placeholder="检验要求" className={cell} />
+                  </td>
+                  <td colSpan={sheet.samples} className="px-1">
+                    <input aria-label="外观检验说明" value={a.note} onChange={(e) => set({ note: e.target.value })} placeholder="说明" className={cell} />
                   </td>
                   <td className="px-1">
-                    <input value={a.req} onChange={(e) => set({ req: e.target.value })} className={cell} />
+                    <select aria-label="外观判定" value={a.result}
+                      onChange={(e) => set({ result: e.target.value as AppearanceItem['result'] })}
+                      className={cell}>
+                      <option value="">待检</option>
+                      <option value="OK">合格</option>
+                      <option value="NG">不合格</option>
+                    </select>
                   </td>
                   <td className="px-1 text-center">
-                    <span className="inline-flex overflow-hidden rounded-[2px] border border-[var(--color-border)]">
-                      {(['OK', 'NG'] as const).map((r) => (
-                        <button
-                          key={r}
-                          type="button"
-                          onClick={() => set({ result: a.result === r ? '' : r })}
-                          className={`px-2.5 py-1 text-[12px] ${
-                            a.result === r
-                              ? r === 'OK'
-                                ? 'bg-[var(--color-success)] text-white'
-                                : 'bg-[var(--color-overdue)] text-white'
-                              : 'text-[var(--color-ink-3)] hover:text-[var(--color-ink)]'
-                          }`}
-                        >
-                          {r === 'OK' ? '合格' : '不合格'}
-                        </button>
-                      ))}
-                    </span>
-                  </td>
-                  <td className="px-1">
-                    <input value={a.note} onChange={(e) => set({ note: e.target.value })} placeholder="不合格写一句" className={cell} />
-                  </td>
-                  <td className="px-1 text-center">
-                    <button
-                      type="button"
-                      onClick={() => edit({ appearance: sheet.appearance.filter((_, k) => k !== i) })}
-                      title="删掉这一项"
-                      className="text-[12px] text-[var(--color-ink-4)] hover:text-[var(--color-overdue)]"
-                    >
+                    <button type="button" onClick={() => edit({ appearance: sheet.appearance.filter((_, k) => k !== i) })}
+                      title="删掉这一项" className="text-[12px] text-[var(--color-ink-4)] hover:text-[var(--color-overdue)]">
                       ✕
                     </button>
                   </td>
@@ -558,7 +502,7 @@ export function BalloonEditor({
           onClick={() => edit({ appearance: [...sheet.appearance, { item: '', req: '', result: '', note: '' }] })}
           className="w-full border-t border-[var(--color-border)] px-3 py-2 text-left text-[12.5px] text-[var(--color-ink-3)] hover:bg-[#faf8f2] hover:text-[var(--color-ink)]"
         >
-          ＋加一项
+          ＋加外观项
         </button>
       </div>
 
@@ -689,19 +633,9 @@ async function exportExcel(s: BalloonSheet) {
   line(BRAND.legalName, 11)
   line(REPORT_TITLE, 18, true, 30)
 
-  // 表头信息 —— 一行四项, 跟报表上一样两行。
-  const info: [string, string][] = [
-    ['零件名称', s.title],
-    ['图纸编号', s.drawingNo],
-    ['工单号', s.jobNo],
-    ['客户', s.customer],
-    ['材料', s.material],
-    ['抽检数量', `${s.samples} 件`],
-    ['检验员', s.inspector],
-    ['检验日期', s.inspectedAt],
-  ]
+  const info = reportDetails(s)
   const cuts = [0, 1, 2, 3, 4].map((q) => Math.round((q * last) / 4))
-  for (let row = 0; row < 2; row++) {
+  for (let row = 0; row < info.length / 4; row++) {
     r++
     for (let q = 0; q < 4; q++) {
       const [k, v] = info[row * 4 + q]
@@ -709,7 +643,7 @@ async function exportExcel(s: BalloonSheet) {
       const to = Math.max(from, cuts[q + 1])
       if (to > from) ws.mergeCells(r, from, r, to)
       const c = ws.getCell(r, from)
-      c.value = `${k}  ${v || '—'}`
+      c.value = `${k}  ${v}`
       c.font = { name: FONT, size: 10 }
       c.alignment = { vertical: 'middle', wrapText: true }
     }
@@ -731,59 +665,63 @@ async function exportExcel(s: BalloonSheet) {
   const groupRow = r + 1
   const supplier = 2 + REQUIREMENT_COLUMNS.length
   const receivingStart = supplier + samples.length + 1
+  const supplierVerdict = receivingStart - 1
   grid(widths.map(() => ''), { bold: true })
-  grid(['', ...REQUIREMENT_COLUMNS.map(({ label }) => label), ...samples, '判定', ...receiving, '判定'], { bold: true })
-  ws.mergeCells(groupRow, 1, groupRow + 1, 1)
+  grid(widths.map(() => ''), { bold: true })
+  grid([
+    '', '', ...REQUIREMENT_COLUMNS.slice(1, 5).map(({ label }) => label), '', '',
+    ...samples, '', ...receiving, '', '',
+  ], { bold: true })
+  ws.mergeCells(groupRow, 1, groupRow + 2, 1)
   ws.getCell(groupRow, 1).value = '序号'
   for (const [label, from, to] of [
     ['检验要求', 2, supplier - 1],
     ['供方检验', supplier, receivingStart - 1],
-    ['收货复检', receivingStart, last],
+    ['进料检验', receivingStart, last],
   ] as const) {
     ws.mergeCells(groupRow, from, groupRow, to)
     ws.getCell(groupRow, from).value = label
   }
+  const subhead = groupRow + 1
+  for (const [label, from, to] of [
+    ['标准规格', 3, 6],
+    ['供方抽样', supplier, supplierVerdict - 1],
+    ['收货抽样', receivingStart, last - 2],
+  ] as const) {
+    if (from !== to) ws.mergeCells(subhead, from, subhead, to)
+    ws.getCell(subhead, from).value = label
+  }
+  for (const [label, column] of [
+    ['检验项目', 2], ['关键特性', 7], ['检验方法', 8],
+    ['判定', supplierVerdict], ['判定', last - 1], ['复检方法', last],
+  ] as const) {
+    ws.mergeCells(subhead, column, subhead + 1, column)
+    ws.getCell(subhead, column).value = label
+  }
   for (const b of s.balloons) {
-    const lim = limits(b)
     const ms = samples.map((_, i) => b.measured[i] ?? '')
     const v = rowVerdict(b, s.samples)
     const red = ms.flatMap((m, i) => (judge(b, m) === 'NG' ? [supplier - 1 + i] : []))
     if (v === 'NG') red.push(receivingStart - 2)
     grid([
-      b.n, b.kind, b.spec, b.nominal, b.tolUp, b.tolDown, lim.hi, lim.lo, b.gauge,
-      ...ms, v === 'NG' ? '不合格' : v === 'OK' ? '合格' : '', ...receiving.map(() => ''), '',
+      b.n, b.kind, b.spec, b.nominal, b.tolUp, b.tolDown, b.critical ? '是' : '', b.gauge,
+      ...ms, v === 'NG' ? '不合格' : v === 'OK' ? '合格' : '', ...receiving.map(() => ''), '', '',
     ], { red })
   }
 
-  if (s.appearance.length > 0) {
-    r++
-    r++
-    ws.getCell(r, 1).value = '外观检验'
-    ws.getCell(r, 1).font = { name: FONT, size: 11, bold: true }
-    ws.getRow(r).height = 22
-    // 外观表五列, 摊到整张表宽上。
-    const span = [[1, 1], [2, 2], [3, last - 3], [last - 2, last - 2], [last - 1, last]]
-    const row5 = (values: string[], bold: boolean, redAt = -1) => {
-      r++
-      span.forEach(([a, z], j) => {
-        if (z > a) ws.mergeCells(r, a, r, z)
-        for (let col = a; col <= z; col++) ws.getCell(r, col).border = border
-        const c = ws.getCell(r, a)
-        c.value = values[j]
-        c.font = { name: FONT, size: 10, bold: bold || j === redAt, color: j === redAt ? { argb: RED } : undefined }
-        c.alignment = { horizontal: j === 2 && !bold ? 'left' : 'center', vertical: 'middle', wrapText: true }
-      })
-      ws.getRow(r).height = 22
-    }
-    row5(['序号', '检验项目', '要求', '结果', '说明'], true)
-    s.appearance.forEach((a, i) =>
-      row5(
-        [String(i + 1), a.item, a.req, a.result === 'OK' ? '合格' : a.result === 'NG' ? '不合格' : '', a.note],
-        false,
-        a.result === 'NG' ? 3 : -1,
-      ),
-    )
-  }
+  s.appearance.forEach((a, i) => {
+    const cells = widths.map((): string | number => '')
+    cells[0] = s.balloons.length + i + 1
+    cells[1] = a.item || '外观'
+    cells[2] = a.req
+    cells[supplier - 1] = a.note
+    cells[supplierVerdict - 1] = a.result === 'OK' ? '合格' : a.result === 'NG' ? '不合格' : ''
+    grid(cells, { left: [2, supplier - 1], red: a.result === 'NG' ? [supplierVerdict - 1] : [] })
+    ws.mergeCells(r, 3, r, supplier - 1)
+    if (samples.length > 1) ws.mergeCells(r, supplier, r, supplierVerdict - 1)
+    const lines = Math.max(1, Math.ceil(a.req.length / 30), Math.ceil(a.note.length / Math.max(5, samples.length * 4)))
+    ws.getRow(r).height = Math.max(22, lines * 13)
+  })
 
   // 备注 · 结论
   r += 2
@@ -801,9 +739,10 @@ async function exportExcel(s: BalloonSheet) {
 
   // 签字
   r += 2
-  ;['检验员', '审核', '批准', '收货复检'].forEach((k, q) => {
-    const from = Math.round((q * last) / 4) + 1
-    const to = Math.round(((q + 1) * last) / 4)
+  const signatures = ['检验员', '供方审核', '批准', '收货复检人', '复检日期']
+  signatures.forEach((k, q) => {
+    const from = Math.round((q * last) / signatures.length) + 1
+    const to = Math.round(((q + 1) * last) / signatures.length)
     if (to > from) ws.mergeCells(r, from, r, to)
     const c = ws.getCell(r, from)
     c.value = `${k}`
@@ -812,6 +751,11 @@ async function exportExcel(s: BalloonSheet) {
     for (let col = from; col <= to; col++) ws.getCell(r, col).border = { bottom: { style: 'thin', color: { argb: 'FF000000' } } }
   })
   ws.getRow(r).height = 30
+  r++
+  ws.mergeCells(r, 1, r, last)
+  ws.getCell(r, 1).value = '收货复检结论　□ 合格　□ 不合格　　异常说明'
+  ws.getCell(r, 1).font = { name: FONT, size: 10 }
+  ws.getRow(r).height = 24
 
   const buf = await wb.xlsx.writeBuffer()
   const url = URL.createObjectURL(

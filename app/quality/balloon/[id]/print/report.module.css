@@ -125,7 +125,7 @@
 
 .signatures {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(5, minmax(0, 1fr));
   border-top: 1px solid #333;
 }
 
@@ -140,9 +140,18 @@
   border-left: 1px solid #333;
 }
 
-.signatures span {
+.signatures span,
+.writeLine {
   flex: 1;
   border-bottom: 1px solid #777;
+}
+
+.receivingVerdict {
+  display: flex;
+  gap: 12px;
+  align-items: baseline;
+  padding: 6px;
+  border-top: 1px solid #333;
 }
 
 @media print {

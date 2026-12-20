@@ -71,6 +71,10 @@ function normalize(raw: unknown): BalloonSheet | null {
     jobNo: s(o.jobNo),
     customer: s(o.customer),
     material: s(o.material),
+    supplier: s(o.supplier),
+    batchNo: s(o.batchNo),
+    drawingRevision: s(o.drawingRevision),
+    lotQuantity: s(o.lotQuantity),
     imageUrl: o.imageUrl,
     samples,
     balloons: Array.isArray(o.balloons) ? o.balloons.filter(isBalloon) : [],
@@ -193,7 +197,7 @@ export async function updateBalloonSheet(
     const cur = await getBalloonSheet(id)
     if (!cur) throw new Error('这张气泡图不在了')
     const next: BalloonSheet = { ...cur, updatedAt: new Date().toISOString() }
-    for (const k of ['title', 'drawingNo', 'jobNo', 'customer', 'material', 'inspector', 'inspectedAt', 'note'] as const) {
+    for (const k of ['title', 'drawingNo', 'jobNo', 'customer', 'material', 'supplier', 'batchNo', 'drawingRevision', 'lotQuantity', 'inspector', 'inspectedAt', 'note'] as const) {
       const v = patch[k]
       if (typeof v === 'string') next[k] = v.slice(0, k === 'note' ? 1000 : 200)
     }
@@ -214,6 +218,7 @@ export async function updateBalloonSheet(
           x: Math.min(1, Math.max(0, b.x)),
           y: Math.min(1, Math.max(0, b.y)),
           kind: BALLOON_KINDS.includes(b.kind) ? b.kind : '尺寸',
+          critical: b.critical === true,
           measured: b.measured.slice(0, MAX_SAMPLES).map((m) => m.slice(0, 40)),
         }))
     }

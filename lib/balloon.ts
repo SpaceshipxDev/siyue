@@ -10,8 +10,8 @@
  * 纯类型 + 纯函数, 两端都能 import。存取在 lib/balloon-store.ts。
  */
 
-export type BalloonKind = '尺寸' | '形位' | '粗糙度' | '角度' | '其他'
-export const BALLOON_KINDS: BalloonKind[] = ['尺寸', '形位', '粗糙度', '角度', '其他']
+export const BALLOON_KINDS = ['尺寸', '形位', '粗糙度', '角度', '螺纹', '材质', '外观', '包装', '其他'] as const
+export type BalloonKind = (typeof BALLOON_KINDS)[number]
 
 export type Balloon = {
   n: number // 气泡编号
@@ -24,6 +24,7 @@ export type Balloon = {
   tolDown: string // 下公差 (-0.05; 没有写 0)
   measured: string[] // 实测值, 一件一格
   gauge: string // 量具
+  critical?: boolean // 关键特性
 }
 
 /**
@@ -62,6 +63,10 @@ export type BalloonSheet = {
   jobNo: string // 工单号
   customer: string
   material: string
+  supplier?: string
+  batchNo?: string
+  drawingRevision?: string
+  lotQuantity?: string
   imageUrl: string
   /** 抽检几件 —— 实测值几列。 */
   samples: number
@@ -83,6 +88,10 @@ export type BalloonSheetPatch = Partial<
     | 'jobNo'
     | 'customer'
     | 'material'
+    | 'supplier'
+    | 'batchNo'
+    | 'drawingRevision'
+    | 'lotQuantity'
     | 'samples'
     | 'balloons'
     | 'appearance'

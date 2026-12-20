@@ -1,11 +1,11 @@
 import { notFound } from 'next/navigation'
 import { requireUser } from '@/lib/auth'
 import { getBalloonSheet } from '@/lib/balloon-store'
-import { judge, limits, rowVerdict, sheetVerdict } from '@/lib/balloon'
+import { judge, rowVerdict, sheetVerdict } from '@/lib/balloon'
 import { BRAND } from '@/lib/brand'
 import { withBase } from '@/lib/base-path'
 import { PrintButton } from '@/app/_print_button'
-import { RECEIVING_SAMPLES, REPORT_TITLE, REQUIREMENT_COLUMNS, reportColumnWidths } from '../_report-layout'
+import { RECEIVING_SAMPLES, REPORT_TITLE, REQUIREMENT_COLUMNS, reportColumnWidths, reportDetails } from '../_report-layout'
 import styles from './report.module.css'
 
 export const dynamic = 'force-dynamic'
@@ -22,16 +22,6 @@ export default async function BalloonReportPage({
   const s = await getBalloonSheet(id)
   if (!s) notFound()
   const verdict = sheetVerdict(s)
-  const info: [string, string][] = [
-    ['零件名称', s.title],
-    ['图纸编号', s.drawingNo],
-    ['工单号', s.jobNo],
-    ['客户', s.customer],
-    ['材料', s.material],
-    ['抽检数量', `${s.samples} 件`],
-    ['检验员', s.inspector],
-    ['检验日期', s.inspectedAt],
-  ]
   const samples = Array.from({ length: s.samples }, (_, i) => i + 1)
   const receiving = Array.from({ length: RECEIVING_SAMPLES }, (_, i) => i + 1)
   const widths = reportColumnWidths(s.samples)
@@ -62,10 +52,10 @@ export default async function BalloonReportPage({
           <p>{BRAND.legalName}</p>
           <h1>{REPORT_TITLE}</h1>
           <dl className={styles.details}>
-            {info.map(([label, value]) => (
+            {reportDetails(s).map(([label, value]) => (
               <div key={label}>
                 <dt>{label}</dt>
-                <dd>{value || '—'}</dd>
+                <dd>{value}</dd>
               </div>
             ))}
           </dl>
@@ -77,22 +67,30 @@ export default async function BalloonReportPage({
           </colgroup>
           <thead>
             <tr>
-              <th rowSpan={2} scope="col">序号</th>
+              <th rowSpan={3} scope="col">序号</th>
               <th colSpan={REQUIREMENT_COLUMNS.length}>检验要求</th>
               <th colSpan={samples.length + 1}>供方检验</th>
-              <th colSpan={receiving.length + 1}>收货复检</th>
+              <th colSpan={receiving.length + 2}>进料检验</th>
             </tr>
             <tr>
-              {REQUIREMENT_COLUMNS.map(({ label }) => <th key={label} scope="col">{label}</th>)}
+              <th rowSpan={2} scope="col">检验项目</th>
+              <th colSpan={4}>标准规格</th>
+              <th rowSpan={2} scope="col">关键特性</th>
+              <th rowSpan={2} scope="col">检验方法</th>
+              <th colSpan={samples.length}>供方抽样</th>
+              <th rowSpan={2} scope="col">判定</th>
+              <th colSpan={receiving.length}>收货抽样</th>
+              <th rowSpan={2} scope="col">判定</th>
+              <th rowSpan={2} scope="col">复检方法</th>
+            </tr>
+            <tr>
+              {REQUIREMENT_COLUMNS.slice(1, 5).map(({ label }) => <th key={label} scope="col">{label}</th>)}
               {samples.map((n) => <th key={n} scope="col">{n}</th>)}
-              <th scope="col">判定</th>
-              {receiving.map((n) => <th key={n} scope="col">{n}</th>)}
-              <th scope="col">判定</th>
+              {receiving.map((n) => <th key={`receiving-${n}`} scope="col">{n}</th>)}
             </tr>
           </thead>
           <tbody>
             {s.balloons.map((b) => {
-              const lim = limits(b)
               const v = rowVerdict(b, s.samples)
               return (
                 <tr key={b.n} style={{ breakInside: 'avoid' }}>
@@ -102,8 +100,7 @@ export default async function BalloonReportPage({
                   <td className="mono">{b.nominal}</td>
                   <td className="mono">{b.tolUp}</td>
                   <td className="mono">{b.tolDown}</td>
-                  <td className="mono">{lim.hi}</td>
-                  <td className="mono">{lim.lo}</td>
+                  <td>{b.critical ? '是' : ''}</td>
                   <td>{b.gauge}</td>
                   {samples.map((n, i) => {
                     const m = b.measured[i] ?? ''
@@ -118,41 +115,26 @@ export default async function BalloonReportPage({
                   </td>
                   {receiving.map((n) => <td key={n} />)}
                   <td />
+                  <td />
                 </tr>
               )
             })}
+            {s.appearance.map((a, i) => (
+              <tr key={`appearance-${i}`}>
+                <td>{s.balloons.length + i + 1}</td>
+                <td>{a.item || '外观'}</td>
+                <td colSpan={REQUIREMENT_COLUMNS.length - 1} style={{ textAlign: 'left' }}>{a.req}</td>
+                <td colSpan={samples.length} style={{ textAlign: 'left' }}>{a.note}</td>
+                <td className={a.result === 'NG' ? styles.failed : undefined}>
+                  {a.result === 'OK' ? '合格' : a.result === 'NG' ? '不合格' : ''}
+                </td>
+                {receiving.map((n) => <td key={n} />)}
+                <td />
+                <td />
+              </tr>
+            ))}
           </tbody>
         </table>
-
-        {s.appearance.length > 0 && (
-          <>
-            <table className={`${styles.grid} mt-2`}>
-              <thead>
-                <tr><th colSpan={5}>外观检验</th></tr>
-                <tr>
-                  <th style={{ width: 30 }}>序号</th>
-                  <th style={{ width: 90 }}>检验项目</th>
-                  <th>要求</th>
-                  <th style={{ width: 54 }}>结果</th>
-                  <th style={{ width: 120 }}>说明</th>
-                </tr>
-              </thead>
-              <tbody>
-                {s.appearance.map((a, i) => (
-                  <tr key={i} style={{ breakInside: 'avoid' }}>
-                    <td>{i + 1}</td>
-                    <td>{a.item}</td>
-                    <td style={{ textAlign: 'left' }}>{a.req}</td>
-                    <td className={a.result === 'NG' ? styles.failed : undefined}>
-                      {a.result === 'OK' ? '合格' : a.result === 'NG' ? '不合格' : ''}
-                    </td>
-                    <td>{a.note}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </>
-        )}
 
         <footer className={styles.footer}>
           <div className={styles.summary}>
@@ -160,7 +142,14 @@ export default async function BalloonReportPage({
             <p><b>供方结论</b>　<span className={verdict === '不合格' ? styles.failed : undefined}>{verdict || '—'}</span></p>
           </div>
           <div className={styles.signatures}>
-            {['检验员', '审核', '批准', '收货复检'].map((label) => <p key={label}>{label}<span /></p>)}
+            {['检验员', '供方审核', '批准', '收货复检人', '复检日期'].map((label) => <p key={label}>{label}<span /></p>)}
+          </div>
+          <div className={styles.receivingVerdict}>
+            <b>收货复检结论</b>
+            <span>□ 合格</span>
+            <span>□ 不合格</span>
+            <span>异常说明</span>
+            <span className={styles.writeLine} />
           </div>
         </footer>
       </article>
