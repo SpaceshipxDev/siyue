@@ -7,6 +7,7 @@ import { mutate } from '@/lib/mutate'
 import { withBase } from '@/lib/base-path'
 import { showToast } from '@/app/_toast'
 import { BRAND } from '@/lib/brand'
+import { RECEIVING_SAMPLES, REPORT_TITLE, REQUIREMENT_COLUMNS, reportColumnWidths } from './_report-layout'
 import {
   BALLOON_KINDS,
   MAX_SAMPLES,
@@ -50,21 +51,32 @@ export function BalloonEditor({
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const latest = useRef(sheet)
   const pendingPatch = useRef<BalloonSheetPatch>({})
+  const activeSave = useRef<Promise<boolean> | null>(null)
 
   // 存 —— 攒半秒的改动一次发出去 (拖气泡、连着填实测值不会一下一存)。
-  const flush = async () => {
+  const flush = async (): Promise<boolean> => {
+    if (timer.current) clearTimeout(timer.current)
     timer.current = null
-    const patch = pendingPatch.current
-    pendingPatch.current = {}
-    if (Object.keys(patch).length === 0) return
-    setSaving('saving')
-    try {
-      await mutate({ kind: 'updateBalloonSheet', id: sheet.id, patch })
-      setSaving(timer.current ? 'dirty' : 'idle')
-    } catch (e) {
-      setSaving('dirty')
-      showToast(`没存上 · ${e instanceof Error ? e.message : '网络中断'}`, 'warning')
+    if (activeSave.current) {
+      if (!(await activeSave.current)) return false
+      return flush()
     }
+    const patch = pendingPatch.current
+    if (Object.keys(patch).length === 0) return true
+    pendingPatch.current = {}
+    setSaving('saving')
+    activeSave.current = mutate({ kind: 'updateBalloonSheet', id: sheet.id, patch }).then(
+      () => true,
+      (e) => {
+        pendingPatch.current = { ...patch, ...pendingPatch.current }
+        showToast(`没存上 · ${e instanceof Error ? e.message : '网络中断'}`, 'warning')
+        return false
+      },
+    )
+    const saved = await activeSave.current
+    activeSave.current = null
+    setSaving(Object.keys(pendingPatch.current).length ? 'dirty' : 'idle')
+    return saved
   }
   const edit = (patch: BalloonSheetPatch) => {
     const next = { ...latest.current, ...patch }
@@ -78,10 +90,7 @@ export function BalloonEditor({
   // 离开页面前把没存的存掉。
   useEffect(() => {
     const onHide = () => {
-      if (timer.current) {
-        clearTimeout(timer.current)
-        void flush()
-      }
+      if (timer.current) void flush()
     }
     window.addEventListener('pagehide', onHide)
     return () => window.removeEventListener('pagehide', onHide)
@@ -232,10 +241,17 @@ export function BalloonEditor({
             href={withBase(`/quality/balloon/${sheet.id}/print`)}
             target="_blank"
             rel="noopener"
-            onClick={() => {
-              if (timer.current) {
-                clearTimeout(timer.current)
-                void flush()
+            onClick={async (event) => {
+              if (!activeSave.current && Object.keys(pendingPatch.current).length === 0) return
+              event.preventDefault()
+              const href = event.currentTarget.href
+              const tab = window.open('', '_blank')
+              if (tab) tab.opener = null
+              if (await flush()) {
+                if (tab) tab.location.href = href
+                else window.location.assign(href)
+              } else {
+                tab?.close()
               }
             }}
             className="inline-flex h-8 items-center rounded-[2px] bg-[var(--color-ink)] px-3 text-[12.5px] font-medium text-[var(--color-surface)] hover:opacity-85"
@@ -255,12 +271,64 @@ export function BalloonEditor({
         </span>
       </div>
 
+      {/* 图纸 + 气泡 */}
+      <div className="mb-2 flex items-center gap-3">
+        <button
+          type="button"
+          onClick={() => setAdding((v) => !v)}
+          className={`h-8 rounded-[2px] px-3 text-[12.5px] ${
+            adding
+              ? 'bg-[var(--color-overdue)] font-medium text-white'
+              : 'border border-[var(--color-border-strong)] text-[var(--color-ink)] hover:border-[var(--color-ink)]'
+          }`}
+        >
+          {adding ? '在图上点一下放气泡 · 点这里取消' : '＋加气泡'}
+        </button>
+        <span className="text-[12px] text-[var(--color-ink-4)]">
+          {balloons.length} 个气泡 · 按住气泡能拖 · 点气泡选中表里那一行
+        </span>
+      </div>
+      <div className="mb-6 overflow-auto rounded-[2px] border border-[var(--color-border-strong)] bg-white">
+        <div
+          ref={imgBox}
+          onClick={onImageClick}
+          className={`relative block ${adding ? 'cursor-crosshair' : ''}`}
+        >
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src={withBase(sheet.imageUrl)} alt={sheet.title} className="block w-full select-none" draggable={false} />
+          {balloons.map((b) => {
+            const v = rowVerdict(b, sheet.samples)
+            return (
+              <span
+                key={b.n}
+                onPointerDown={(e) => onBalloonDown(e, b.n)}
+                onPointerMove={onBalloonMove}
+                onPointerUp={() => onBalloonUp(b.n)}
+                onClick={(e) => e.stopPropagation()}
+                title={b.spec || `气泡 ${b.n}`}
+                style={{ left: `${b.x * 100}%`, top: `${b.y * 100}%` }}
+                className={`absolute flex h-[22px] min-w-[22px] -translate-x-1/2 -translate-y-1/2 cursor-grab touch-none select-none items-center justify-center rounded-full border px-1 text-[11px] font-bold leading-none ${
+                  selected === b.n
+                    ? 'border-[var(--color-ink)] bg-[var(--color-ink)] text-white'
+                    : v === 'NG'
+                      ? 'border-[var(--color-overdue)] bg-[var(--color-overdue)] text-white'
+                      : 'border-[#e0301e] bg-white text-[#e0301e]'
+                }`}
+              >
+                {b.n}
+              </span>
+            )
+          })}
+        </div>
+      </div>
+
+      <h2 className="mb-3 text-center text-[18px] font-semibold tracking-tight">{REPORT_TITLE}</h2>
       {/* 表头信息 */}
       <div className="mb-4 flex flex-wrap items-center gap-x-4 gap-y-2 text-[12.5px] text-[var(--color-ink-3)]">
         {(
           [
-            ['title', '图名', 'w-[180px]'],
-            ['drawingNo', '图号', 'w-[140px]'],
+            ['title', '零件名称', 'w-[180px]'],
+            ['drawingNo', '图纸编号', 'w-[140px]'],
             ['jobNo', '工单号', 'w-[170px]'],
             ['customer', '客户', 'w-[140px]'],
             ['material', '材料', 'w-[110px]'],
@@ -299,82 +367,36 @@ export function BalloonEditor({
         </label>
       </div>
 
-      {/* 图纸 + 气泡 */}
-      <div className="mb-2 flex items-center gap-3">
-        <button
-          type="button"
-          onClick={() => setAdding((v) => !v)}
-          className={`h-8 rounded-[2px] px-3 text-[12.5px] ${
-            adding
-              ? 'bg-[var(--color-overdue)] font-medium text-white'
-              : 'border border-[var(--color-border-strong)] text-[var(--color-ink)] hover:border-[var(--color-ink)]'
-          }`}
-        >
-          {adding ? '在图上点一下放气泡 · 点这里取消' : '＋加气泡'}
-        </button>
-        <span className="text-[12px] text-[var(--color-ink-4)]">
-          {balloons.length} 个气泡 · 按住气泡能拖 · 点气泡选中表里那一行
-        </span>
-      </div>
-      <div className="mb-6 overflow-auto rounded-[2px] border border-[var(--color-border)] bg-white">
-        <div
-          ref={imgBox}
-          onClick={onImageClick}
-          className={`relative inline-block min-w-full ${adding ? 'cursor-crosshair' : ''}`}
-        >
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src={withBase(sheet.imageUrl)} alt={sheet.title} className="block w-full select-none" draggable={false} />
-          {balloons.map((b) => {
-            const v = rowVerdict(b, sheet.samples)
-            return (
-              <span
-                key={b.n}
-                onPointerDown={(e) => onBalloonDown(e, b.n)}
-                onPointerMove={onBalloonMove}
-                onPointerUp={() => onBalloonUp(b.n)}
-                onClick={(e) => e.stopPropagation()}
-                title={b.spec || `气泡 ${b.n}`}
-                style={{ left: `${b.x * 100}%`, top: `${b.y * 100}%` }}
-                className={`absolute flex h-[22px] min-w-[22px] -translate-x-1/2 -translate-y-1/2 cursor-grab touch-none select-none items-center justify-center rounded-full border-2 px-1 text-[11px] font-bold leading-none ${
-                  selected === b.n
-                    ? 'border-[var(--color-ink)] bg-[var(--color-ink)] text-white'
-                    : v === 'NG'
-                      ? 'border-[var(--color-overdue)] bg-[var(--color-overdue)] text-white'
-                      : 'border-[#e0301e] bg-white text-[#e0301e]'
-                }`}
-              >
-                {b.n}
-              </span>
-            )
-          })}
-        </div>
-      </div>
-
       {/* 检验表 */}
-      <div className="overflow-x-auto rounded-[2px] border border-[var(--color-border)] bg-[var(--color-surface)]">
-        <table className="w-full min-w-[900px] border-collapse text-left">
+      <div className="overflow-x-auto rounded-[2px] border border-[var(--color-border-strong)] bg-[var(--color-surface)]">
+        <table className="w-full min-w-[900px] border-collapse text-left [&_td]:border-r [&_td]:border-[var(--color-border)] [&_th]:border [&_th]:border-[var(--color-border)]">
           <thead>
-            <tr className="bg-[#f5f3ed] text-[11.5px] text-[var(--color-ink-3)]">
-              <th className="w-[44px] px-2 py-2 text-center font-medium">#</th>
+            <tr className="bg-[#f5f3ed] text-center text-[12px] text-[var(--color-ink-3)] [&_th]:font-medium">
+              <th rowSpan={2} className="w-[44px]">序号</th>
+              <th colSpan={REQUIREMENT_COLUMNS.length} className="py-1.5">检验要求</th>
+              <th colSpan={sheet.samples + 1}>供方检验</th>
+              <th rowSpan={2} className="w-[36px]"><span className="sr-only">操作</span></th>
+            </tr>
+            <tr className="bg-[#faf8f2] text-[11.5px] text-[var(--color-ink-3)]">
+              <th className="w-[76px] px-2 py-2 font-medium">检验项目</th>
               <th className="w-[160px] px-2 py-2 font-medium">图上标注</th>
-              <th className="w-[72px] px-2 py-2 font-medium">类型</th>
-              <th className="w-[76px] px-2 py-2 font-medium">名义值</th>
+              <th className="w-[76px] px-2 py-2 font-medium">理论值</th>
               <th className="w-[64px] px-2 py-2 font-medium">上公差</th>
               <th className="w-[64px] px-2 py-2 font-medium">下公差</th>
-              <th className="w-[84px] px-2 py-2 font-medium">下限~上限</th>
+              <th className="w-[64px] px-2 py-2 font-medium">上限</th>
+              <th className="w-[64px] px-2 py-2 font-medium">下限</th>
+              <th className="w-[90px] px-2 py-2 font-medium">量具／方法</th>
               {Array.from({ length: sheet.samples }, (_, i) => (
                 <th key={i} className="w-[68px] px-2 py-2 font-medium">实测{i + 1}</th>
               ))}
-              <th className="w-[52px] px-2 py-2 text-center font-medium">判定</th>
-              <th className="w-[84px] px-2 py-2 font-medium">量具</th>
-              <th className="w-[28px]" />
+              <th className="w-[56px] px-2 py-2 text-center font-medium">判定</th>
             </tr>
           </thead>
           <tbody>
             {balloons.length === 0 && (
               <tr>
-                <td colSpan={9 + sheet.samples} className="px-4 py-10 text-center text-[13px] text-[var(--color-ink-3)]">
-                  还没有气泡 —— 点上面「自动识别」，或者「＋加气泡」在图上点
+                <td colSpan={REQUIREMENT_COLUMNS.length + sheet.samples + 3} className="px-4 py-10 text-center text-[13px] text-[var(--color-ink-3)]">
+                  点「自动识别」或「加气泡」开始标注
                 </td>
               </tr>
             )}
@@ -388,15 +410,13 @@ export function BalloonEditor({
                   className={`border-t border-[var(--color-border)] ${selected === b.n ? 'bg-[var(--color-active-bg)]' : ''}`}
                 >
                   <td className="px-2 py-1 text-center">
-                    <span className="inline-flex h-[20px] min-w-[20px] items-center justify-center rounded-full border-2 border-[#e0301e] px-1 text-[10.5px] font-bold text-[#e0301e]">
+                    <span className="inline-flex h-[20px] min-w-[20px] items-center justify-center rounded-full border border-[#e0301e] px-1 text-[10.5px] font-bold text-[#e0301e]">
                       {b.n}
                     </span>
                   </td>
                   <td className="px-1">
-                    <input value={b.spec} onChange={(e) => patchBalloon(b.n, { spec: e.target.value })} className={cell} />
-                  </td>
-                  <td className="px-1">
                     <select
+                      aria-label="检验项目"
                       value={b.kind}
                       onChange={(e) => patchBalloon(b.n, { kind: e.target.value as BalloonKind })}
                       className={`${cell} cursor-pointer`}
@@ -409,7 +429,10 @@ export function BalloonEditor({
                     </select>
                   </td>
                   <td className="px-1">
-                    <input value={b.nominal} onChange={(e) => patchBalloon(b.n, { nominal: e.target.value })} className={`mono ${cell}`} />
+                    <input aria-label="图上标注" value={b.spec} onChange={(e) => patchBalloon(b.n, { spec: e.target.value })} className={cell} />
+                  </td>
+                  <td className="px-1">
+                    <input aria-label="理论值" value={b.nominal} onChange={(e) => patchBalloon(b.n, { nominal: e.target.value })} className={`mono ${cell}`} />
                   </td>
                   <td className="px-1">
                     <input value={b.tolUp} onChange={(e) => patchBalloon(b.n, { tolUp: e.target.value })} className={`mono ${cell}`} />
@@ -417,8 +440,10 @@ export function BalloonEditor({
                   <td className="px-1">
                     <input value={b.tolDown} onChange={(e) => patchBalloon(b.n, { tolDown: e.target.value })} className={`mono ${cell}`} />
                   </td>
-                  <td className="mono px-2 text-[12px] text-[var(--color-ink-3)]">
-                    {lim.lo !== '' ? `${lim.lo} ~ ${lim.hi}` : ''}
+                  <td className="mono px-2 text-[12px] text-[var(--color-ink-3)]">{lim.hi}</td>
+                  <td className="mono px-2 text-[12px] text-[var(--color-ink-3)]">{lim.lo}</td>
+                  <td className="px-1">
+                    <input aria-label="量具或方法" value={b.gauge} onChange={(e) => patchBalloon(b.n, { gauge: e.target.value })} className={cell} />
                   </td>
                   {Array.from({ length: sheet.samples }, (_, i) => {
                     const m = b.measured[i] ?? ''
@@ -439,11 +464,8 @@ export function BalloonEditor({
                   })}
                   <td className="px-2 text-center text-[12px] font-semibold">
                     <span className={v === 'NG' ? 'text-[var(--color-overdue)]' : v === 'OK' ? 'text-[var(--color-success)]' : ''}>
-                      {v}
+                      {v === 'NG' ? '不合格' : v === 'OK' ? '合格' : ''}
                     </span>
-                  </td>
-                  <td className="px-1">
-                    <input value={b.gauge} onChange={(e) => patchBalloon(b.n, { gauge: e.target.value })} placeholder="卡尺…" className={cell} />
                   </td>
                   <td className="px-1 text-center">
                     <button
@@ -468,11 +490,11 @@ export function BalloonEditor({
       {/* 外观检验 —— 图上技术要求里跟外观有关的那几条, 识图时一起读出来; 逐项
           点合格 / 不合格。漏的点「＋加一项」。 */}
       <h3 className="mb-2 mt-8 text-[14px] font-semibold text-[var(--color-ink)]">外观检验</h3>
-      <div className="overflow-x-auto rounded-[2px] border border-[var(--color-border)] bg-[var(--color-surface)]">
-        <table className="w-full min-w-[700px] border-collapse text-left">
+      <div className="overflow-x-auto rounded-[2px] border border-[var(--color-border-strong)] bg-[var(--color-surface)]">
+        <table className="w-full min-w-[700px] border-collapse text-left [&_td]:border-r [&_td]:border-[var(--color-border)] [&_th]:border-r [&_th]:border-[var(--color-border)]">
           <thead>
             <tr className="bg-[#f5f3ed] text-[11.5px] text-[var(--color-ink-3)]">
-              <th className="w-[44px] px-2 py-2 text-center font-medium">#</th>
+              <th className="w-[44px] px-2 py-2 text-center font-medium">序号</th>
               <th className="w-[140px] px-2 py-2 font-medium">检验项目</th>
               <th className="px-2 py-2 font-medium">要求</th>
               <th className="w-[128px] px-2 py-2 text-center font-medium">结果</th>
@@ -572,10 +594,7 @@ export function BalloonEditor({
   )
 }
 
-// 导出 Excel —— 跟报表同一张表, 一行一个气泡。
-// 导出 Excel —— 跟「质检报表」那张纸一个样子 (于海伟 2026-11-23): 抬头、表头
-// 信息、带红色编号气泡的图纸、逐项检验表、外观、结论、签字。气泡是先在浏览器
-// 里画到图纸上再放进表格的, 打开 Excel 看到的就是打印出来的那张图。
+// 把编号画到原图上，导出的表格里才能一起显示。
 async function balloonedDrawing(s: BalloonSheet): Promise<{ base64: string; w: number; h: number } | null> {
   try {
     const blob = await (await fetch(withBase(s.imageUrl))).blob()
@@ -596,7 +615,7 @@ async function balloonedDrawing(s: BalloonSheet): Promise<{ base64: string; w: n
     g.font = `700 ${Math.round(d * 0.56)}px sans-serif`
     g.textAlign = 'center'
     g.textBaseline = 'middle'
-    g.lineWidth = Math.max(1.5, d * 0.09)
+    g.lineWidth = Math.max(1, d * 0.06)
     for (const b of s.balloons) {
       const label = String(b.n)
       const bw = Math.max(d, g.measureText(label).width + d * 0.4)
@@ -619,25 +638,16 @@ async function balloonedDrawing(s: BalloonSheet): Promise<{ base64: string; w: n
 
 async function exportExcel(s: BalloonSheet) {
   const [{ default: ExcelJS }, pic] = await Promise.all([import('exceljs'), balloonedDrawing(s)])
+  if (!pic) throw new Error('图纸读取失败')
   const FONT = '宋体'
   const RED = 'FFC0261A'
   const thin = { style: 'thin' as const, color: { argb: 'FF8A877F' } }
   const border = { top: thin, left: thin, bottom: thin, right: thin }
 
-  const head = [
-    '序号',
-    '图上标注',
-    '名义值',
-    '上公差',
-    '下公差',
-    '下限',
-    '上限',
-    ...Array.from({ length: s.samples }, (_, i) => `实测${i + 1}`),
-    '判定',
-    '量具',
-  ]
-  const widths = head.map((h) => (h === '序号' ? 6 : h === '图上标注' ? 22 : h === '判定' ? 7 : 10))
-  const last = head.length
+  const samples = Array.from({ length: s.samples }, (_, i) => i + 1)
+  const receiving = Array.from({ length: RECEIVING_SAMPLES }, (_, i) => i + 1)
+  const widths = reportColumnWidths(s.samples)
+  const last = widths.length
 
   const wb = new ExcelJS.Workbook()
   const ws = wb.addWorksheet('质检报表', {
@@ -645,7 +655,28 @@ async function exportExcel(s: BalloonSheet) {
     pageSetup: { paperSize: 9, orientation: 'portrait', fitToPage: true, fitToWidth: 1, fitToHeight: 0 },
   })
   ws.columns = widths.map((width) => ({ width }))
-  let r = 0
+  const columnPx = widths.map((width) => width * 7 + 5)
+  const tablePx = columnPx.reduce((total, width) => total + width, 0)
+  const scale = Math.min(tablePx / pic.w, tablePx * 0.66 / pic.h)
+  const drawingWidth = Math.max(1, Math.round(pic.w * scale))
+  const drawingHeight = Math.max(1, Math.round(pic.h * scale))
+  const rowHeight = 18
+  const rows = Math.ceil((drawingHeight * 0.75) / rowHeight)
+  let left = (tablePx - drawingWidth) / 2
+  let col = 0
+  while (left >= columnPx[col]) {
+    left -= columnPx[col]
+    col++
+  }
+  for (let i = 1; i <= rows; i++) ws.getRow(i).height = rowHeight
+  const drawingId = wb.addImage({ base64: pic.base64, extension: 'png' })
+  ws.addImage(drawingId, {
+    tl: { col: col + left / columnPx[col], row: 0 },
+    ext: { width: drawingWidth, height: drawingHeight },
+    editAs: 'oneCell',
+  })
+  let r = rows + 1
+
   const line = (text: string, size: number, bold = false, height = 20) => {
     r++
     ws.mergeCells(r, 1, r, last)
@@ -656,12 +687,12 @@ async function exportExcel(s: BalloonSheet) {
     ws.getRow(r).height = height
   }
   line(BRAND.legalName, 11)
-  line('质检报表', 18, true, 30)
+  line(REPORT_TITLE, 18, true, 30)
 
   // 表头信息 —— 一行四项, 跟报表上一样两行。
   const info: [string, string][] = [
-    ['图名', s.title],
-    ['图号', s.drawingNo],
+    ['零件名称', s.title],
+    ['图纸编号', s.drawingNo],
     ['工单号', s.jobNo],
     ['客户', s.customer],
     ['材料', s.material],
@@ -685,44 +716,43 @@ async function exportExcel(s: BalloonSheet) {
     ws.getRow(r).height = 20
   }
 
-  // 图纸 —— 铺满整个表宽, 下面空出够高的几行给它。
-  if (pic) {
-    const tablePx = widths.reduce((a, w) => a + w * 7 + 5, 0)
-    const iw = tablePx
-    const ih = Math.round((pic.h / pic.w) * iw)
-    const ROW_PT = 20
-    const rows = Math.ceil((ih * 0.75) / ROW_PT) + 1
-    const top = r + 1
-    for (let k = 0; k < rows; k++) ws.getRow(top + k).height = ROW_PT
-    const id = wb.addImage({ base64: pic.base64, extension: 'png' })
-    ws.addImage(id, { tl: { col: 0, row: top - 1 + 0.3 }, ext: { width: iw, height: ih }, editAs: 'oneCell' })
-    r += rows
-  }
-
-  r++
-  ws.getCell(r, 1).value = '尺寸检验'
-  ws.getCell(r, 1).font = { name: FONT, size: 11, bold: true }
-  ws.getRow(r).height = 22
-
   const grid = (values: (string | number)[], opts: { bold?: boolean; red?: number[]; left?: number[] } = {}) => {
     r++
     values.forEach((v, j) => {
       const c = ws.getCell(r, j + 1)
       c.value = v
       c.border = border
+      if (opts.bold) c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF3F3F3' } }
       c.font = { name: FONT, size: 10, bold: opts.bold || opts.red?.includes(j), color: opts.red?.includes(j) ? { argb: RED } : undefined }
       c.alignment = { horizontal: opts.left?.includes(j) ? 'left' : 'center', vertical: 'middle', wrapText: true }
     })
     ws.getRow(r).height = 22
   }
-  grid(head, { bold: true })
+  const groupRow = r + 1
+  const supplier = 2 + REQUIREMENT_COLUMNS.length
+  const receivingStart = supplier + samples.length + 1
+  grid(widths.map(() => ''), { bold: true })
+  grid(['', ...REQUIREMENT_COLUMNS.map(({ label }) => label), ...samples, '判定', ...receiving, '判定'], { bold: true })
+  ws.mergeCells(groupRow, 1, groupRow + 1, 1)
+  ws.getCell(groupRow, 1).value = '序号'
+  for (const [label, from, to] of [
+    ['检验要求', 2, supplier - 1],
+    ['供方检验', supplier, receivingStart - 1],
+    ['收货复检', receivingStart, last],
+  ] as const) {
+    ws.mergeCells(groupRow, from, groupRow, to)
+    ws.getCell(groupRow, from).value = label
+  }
   for (const b of s.balloons) {
     const lim = limits(b)
-    const ms = Array.from({ length: s.samples }, (_, i) => b.measured[i] ?? '')
+    const ms = samples.map((_, i) => b.measured[i] ?? '')
     const v = rowVerdict(b, s.samples)
-    const red = ms.flatMap((m, i) => (judge(b, m) === 'NG' ? [7 + i] : []))
-    if (v === 'NG') red.push(7 + s.samples)
-    grid([b.n, b.spec, b.nominal, b.tolUp, b.tolDown, lim.lo, lim.hi, ...ms, v, b.gauge], { red })
+    const red = ms.flatMap((m, i) => (judge(b, m) === 'NG' ? [supplier - 1 + i] : []))
+    if (v === 'NG') red.push(receivingStart - 2)
+    grid([
+      b.n, b.kind, b.spec, b.nominal, b.tolUp, b.tolDown, lim.hi, lim.lo, b.gauge,
+      ...ms, v === 'NG' ? '不合格' : v === 'OK' ? '合格' : '', ...receiving.map(() => ''), '',
+    ], { red })
   }
 
   if (s.appearance.length > 0) {
@@ -764,16 +794,16 @@ async function exportExcel(s: BalloonSheet) {
   ws.getCell(r, 1).alignment = { vertical: 'middle', wrapText: true }
   ws.mergeCells(r, last - 1, r, last)
   const vc = ws.getCell(r, last - 1)
-  vc.value = `结论  ${verdict || '—'}`
+  vc.value = `供方结论  ${verdict || '—'}`
   vc.font = { name: FONT, size: 12, bold: true, color: verdict === '不合格' ? { argb: RED } : undefined }
   vc.alignment = { horizontal: 'right', vertical: 'middle' }
   ws.getRow(r).height = 24
 
   // 签字
   r += 2
-  ;['检验员', '审核', '批准'].forEach((k, q) => {
-    const from = Math.round((q * last) / 3) + 1
-    const to = Math.round(((q + 1) * last) / 3)
+  ;['检验员', '审核', '批准', '收货复检'].forEach((k, q) => {
+    const from = Math.round((q * last) / 4) + 1
+    const to = Math.round(((q + 1) * last) / 4)
     if (to > from) ws.mergeCells(r, from, r, to)
     const c = ws.getCell(r, from)
     c.value = `${k}`

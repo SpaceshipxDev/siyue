@@ -1,0 +1,152 @@
+.report {
+  --doc-pad: 9mm;
+  font-size: 10px;
+}
+
+.drawing {
+  border: 1px solid #777;
+  display: flex;
+  justify-content: center;
+  margin-bottom: 4mm;
+  padding: 2mm;
+  break-inside: avoid;
+}
+
+.imageBox {
+  position: relative;
+  max-width: 100%;
+}
+
+.imageBox img {
+  display: block;
+  max-height: 126mm;
+  max-width: 100%;
+  width: auto;
+}
+
+.bubble {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  display: grid;
+  place-items: center;
+  min-width: 15px;
+  height: 15px;
+  padding: 0 2px;
+  border: 1px solid #e0301e;
+  border-radius: 999px;
+  background: #fff;
+  color: #e0301e;
+  font-size: 8px;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.heading {
+  text-align: center;
+  break-inside: avoid;
+  break-after: avoid;
+}
+
+.heading h1 {
+  font-size: 18px;
+  font-weight: 600;
+}
+
+.details {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 4px 10px;
+  margin: 6px 0;
+  text-align: left;
+}
+
+.details div {
+  display: flex;
+  align-items: baseline;
+  gap: 5px;
+}
+
+.details dt {
+  flex-shrink: 0;
+  color: #555;
+}
+
+.details dd {
+  flex: 1;
+  min-width: 0;
+  border-bottom: 1px solid #a5a5a5;
+  overflow-wrap: anywhere;
+}
+
+.report table.grid {
+  table-layout: fixed;
+}
+
+.report table.grid th,
+.report table.grid td {
+  border: 1px solid #333;
+  padding: 2px;
+  text-align: center;
+  vertical-align: middle;
+  overflow-wrap: anywhere;
+  font-size: 9px;
+  line-height: 1.2;
+}
+
+.report table.grid th {
+  background: #f3f3f3;
+  color: #222;
+  letter-spacing: normal;
+}
+
+.grid thead,
+.grid tr {
+  break-inside: avoid;
+}
+
+.failed {
+  color: #c0261a;
+  font-weight: 700;
+}
+
+.footer {
+  margin-top: 8px;
+  border: 1px solid #333;
+  break-inside: avoid;
+}
+
+.summary {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
+  padding: 5px 6px;
+  overflow-wrap: anywhere;
+}
+
+.signatures {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  border-top: 1px solid #333;
+}
+
+.signatures p {
+  display: flex;
+  align-items: baseline;
+  gap: 5px;
+  padding: 7px 6px;
+}
+
+.signatures p + p {
+  border-left: 1px solid #333;
+}
+
+.signatures span {
+  flex: 1;
+  border-bottom: 1px solid #777;
+}
+
+@media print {
+  article.report {
+    --doc-pad: 9mm;
+  }
+}
