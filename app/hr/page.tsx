@@ -22,11 +22,16 @@ import {
   canSeeOthersPayRequests,
   canSeePayRequest,
   isPayReviewer,
+  canApplyForSeal,
+  canApproveSeal,
+  canSeeAllSealRequests,
   hrDeptOf,
   stageScopeFor,
 } from '@/lib/auth'
 import { getPayRequests } from '@/lib/pay-request'
 import { PayRequestBoard } from '@/app/_pay_requests'
+import { getSealRequests } from '@/lib/seal-requests'
+import { SealRequestBoard } from './_seal-requests'
 import { getLoans } from '@/lib/loan'
 import { HrLoanBoard } from './_loans'
 import { getActiveUsers, getProcurementProducts, getProcurements, isAdminUser } from '@/lib/db'
@@ -83,6 +88,10 @@ export default async function HrPage({
   // 付款 —— 人事这头的付款申请 (商务那头在 /pay)。填的是人事, 审批的人也要
   // 看得到。
   const seePay = canFilePayRequest(user, '人事') || canSeeOthersPayRequests(user)
+  const applySeal = canApplyForSeal(user)
+  const reviewSeal = canApproveSeal(user)
+  const seeAllSeal = canSeeAllSealRequests(user)
+  const seeSeal = applySeal || reviewSeal || seeAllSeal
   // 考勤表只给人事、财务、老板和于海伟看 (canSeeAttendance)。
   const seeSheet = canSeeAttendance(user)
   // 工具 —— 工具领用登记, 离职归还确认, 没还的扣工资 (于海伟 2026-10-23)。
@@ -104,9 +113,11 @@ export default async function HrPage({
         ? 'loan'
         : sp.v === 'pay' && seePay
           ? 'pay'
-        : sp.v === 'sheet' && seeSheet
-          ? 'sheet'
-          : 'hr'
+          : sp.v === 'seal' && seeSeal
+            ? 'seal'
+            : sp.v === 'sheet' && seeSheet
+              ? 'sheet'
+              : 'hr'
 
   const raw = (sp.p ?? '').trim()
   // 考勤表是按月的一张纸 —— 带着年份过来就看这个月。
@@ -116,7 +127,7 @@ export default async function HrPage({
       : now.slice(0, 7)
   const isYear = period.length === 4
 
-  const [allRecords, notes, months, users, extraNames, dormEntries, loans, sheetReport, payRequests, toolIssues, toolCatalog] =
+  const [allRecords, notes, months, users, extraNames, dormEntries, loans, sheetReport, payRequests, toolIssues, toolCatalog, sealRequests] =
     await Promise.all([
       isYear ? getHrYear(period) : getHrMonth(period),
       // 请假条 — 跟记录同一个分片口径, 所以跟着同一趟读: 月度一个文件, 年度
@@ -132,6 +143,10 @@ export default async function HrPage({
       view === 'pay' ? getPayRequests() : Promise.resolve([]),
       view === 'tool' ? getToolIssues() : Promise.resolve([]),
       view === 'tool' ? loadToolCatalog() : Promise.resolve([]),
+      view === 'seal' ? getSealRequests(user).catch((error) => {
+        console.error('用印读取失败', error)
+        return null
+      }) : Promise.resolve(null),
     ])
   // 名单页 —— 账号名 + 人事记过的名字, 照改动过一遍; 去掉的单列。
   const pickerEdits =
@@ -205,7 +220,7 @@ export default async function HrPage({
       />
       <main className="px-4 md:px-10 py-8">
         <div
-          className={`mx-auto mb-5 flex items-baseline gap-x-6 ${view === 'sheet' ? 'max-w-[1240px]' : 'max-w-4xl'}`}
+          className={`mx-auto mb-5 flex flex-wrap items-baseline gap-x-6 gap-y-2 ${view === 'sheet' ? 'max-w-[1240px]' : 'max-w-4xl'}`}
         >
             <ViewTab href="/hr" label="考勤" active={view === 'hr'} />
             {seeSheet && (
@@ -224,6 +239,9 @@ export default async function HrPage({
             {seePay && (
               <ViewTab href="/hr?v=pay" label="付款" active={view === 'pay'} />
             )}
+            {seeSeal && (
+              <ViewTab href="/hr?v=seal" label="用印" active={view === 'seal'} />
+            )}
             {seeTool && (
               <ViewTab href="/hr?v=tool" label="工具" active={view === 'tool'} />
             )}
@@ -234,7 +252,9 @@ export default async function HrPage({
               <ViewTab href="/hr?v=people" label="名单" active={view === 'people'} />
             )}
         </div>
-        {view === 'people' ? (
+        {view === 'seal' ? (
+          <SealRequestBoard requests={sealRequests} canApply={applySeal} canReview={reviewSeal} seeAll={seeAllSeal} applicationDate={now} />
+        ) : view === 'people' ? (
           <PeopleBoard names={pickerNames} hidden={pickerHidden} />
         ) : view === 'sheet' ? (
           <SheetView

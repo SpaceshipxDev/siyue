@@ -274,6 +274,19 @@ export function canUploadHrArchive(u: AuthUser): boolean {
   return canSeeHrArchive(u)
 }
 
+export function canApplyForSeal(u: AuthUser): boolean {
+  return u.role === 'commerce' || u.isFinance || u.id === 'u-mqoj62uq-olmh4c' ||
+    (PART_ROW_CREATOR_USER_IDS.has(u.id) && u.id !== 'u-mounqsw2-5g86hh')
+}
+
+export function canApproveSeal(u: AuthUser): boolean {
+  return u.id === 'u-mosdsv5z-pzalzv' // 黄优兰香
+}
+
+export function canSeeAllSealRequests(u: AuthUser): boolean {
+  return isAdminUser(u.id) || u.id === 'u-ms45yjq9-2kbdi1' // 商务于海伟
+}
+
 // 请假 (事假 / 病假 / 工伤) —— 于海伟 2026-10-17: 谁填的谁看; 人事、老板看全部。
 // 能改 / 删人事记录的 (于海伟) 也算一个, 看不到就没法改。别的几样 (加班、迟到
 // ……) 照旧按部门看。
