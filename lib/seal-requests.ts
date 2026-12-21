@@ -13,6 +13,8 @@ const recordKeyPattern = new RegExp(`^([a-z0-9-]+)_${uuid}$`)
 type Application = {
   applicant: string
   appliedAt: string
+  sealUser?: string
+  sealDepartment?: string
   purpose: string
   useAt: string
   expectedReturnAt: string
@@ -122,6 +124,12 @@ export async function submitSealRequest(user: AuthUser, form: FormData): Promise
   if (!canApplyForSeal(user)) return '当前账号不能提交用印申请'
   const id = form.get('id')
   if (typeof id !== 'string' || !requestIdPattern.test(id)) return '请重新打开用印申请'
+  const enteredSealUser = form.get('sealUser')
+  const sealUser = typeof enteredSealUser === 'string' ? enteredSealUser.trim() : ''
+  if (!sealUser || sealUser.length > 80) return '用印人员请填写一到八十字'
+  const enteredDepartment = form.get('sealDepartment')
+  const sealDepartment = typeof enteredDepartment === 'string' ? enteredDepartment.trim() : ''
+  if (!sealDepartment || sealDepartment.length > 80) return '用印部门请填写一到八十字'
   const enteredPurpose = form.get('purpose')
   const purpose = typeof enteredPurpose === 'string' ? enteredPurpose.trim() : ''
   if (!purpose || purpose.length > 500) return '用途请填写一到五百字'
@@ -132,10 +140,11 @@ export async function submitSealRequest(user: AuthUser, form: FormData): Promise
 
   const key = `${user.id}_${id}`
   if (await writePart(key, 'application', {
-    applicant: user.name, appliedAt: nowStampShanghai(), purpose, useAt, expectedReturnAt,
+    applicant: user.name, appliedAt: nowStampShanghai(), sealUser, sealDepartment, purpose, useAt, expectedReturnAt,
   })) return null
   const existing = await readPart(key, 'application')
-  return existing.purpose === purpose && existing.useAt === useAt && existing.expectedReturnAt === expectedReturnAt
+  return existing.sealUser === sealUser && existing.sealDepartment === sealDepartment &&
+    existing.purpose === purpose && existing.useAt === useAt && existing.expectedReturnAt === expectedReturnAt
     ? null : '这笔用印申请已提交，请刷新查看'
 }
 

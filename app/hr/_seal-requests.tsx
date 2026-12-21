@@ -11,12 +11,13 @@ const label = 'grid min-w-0 gap-1.5 text-xs text-[var(--color-ink-3)]'
 const primary = 'inline-flex min-h-9 items-center rounded-[2px] bg-[var(--color-ink)] px-3 text-[13px] text-[var(--color-bg)] disabled:opacity-50'
 const secondary = 'inline-flex min-h-9 items-center rounded-[2px] border border-[var(--color-border)] px-3 text-[13px] text-[var(--color-ink-2)] disabled:opacity-50'
 
-export function SealRequestBoard({ requests, canApply, canReview, seeAll, applicationDate }: {
+export function SealRequestBoard({ requests, canApply, canReview, seeAll, applicationDate, applicantName }: {
   requests: SealRequest[] | null
   canApply: boolean
   canReview: boolean
   seeAll: boolean
   applicationDate: string
+  applicantName: string
 }) {
   const draftId = useRef<string | null>(null)
   const applyDetails = useRef<HTMLDetailsElement>(null)
@@ -63,6 +64,14 @@ export function SealRequestBoard({ requests, canApply, canReview, seeAll, applic
           <summary className="cursor-pointer px-4 py-3 text-sm font-semibold text-[var(--color-ink)]">申请用印</summary>
           <form onSubmit={submit} className="grid gap-4 border-t border-[var(--color-border)] p-4 sm:grid-cols-2">
             <p className="text-xs text-[var(--color-ink-3)] sm:col-span-2">申请日期　<time dateTime={applicationDate}>{applicationDate}</time></p>
+            <label className={label}>
+              用印人员
+              <input name="sealUser" defaultValue={applicantName} required maxLength={80} className={field} />
+            </label>
+            <label className={label}>
+              用印部门
+              <input name="sealDepartment" required maxLength={80} className={field} />
+            </label>
             <label className={`${label} sm:col-span-2`}>
               用途
               <textarea name="purpose" required maxLength={500} rows={2} className={field} />
@@ -99,6 +108,8 @@ export function SealRequestBoard({ requests, canApply, canReview, seeAll, applic
                 <dl className="grid gap-x-6 gap-y-1 text-xs text-[var(--color-ink-3)] sm:grid-cols-2">
                   <Detail name="申请人" value={request.applicant} />
                   <Detail name="申请日期" value={request.appliedAt.slice(0, 10)} />
+                  <Detail name="用印人员" value={request.sealUser || '未填写'} />
+                  <Detail name="用印部门" value={request.sealDepartment || '未填写'} />
                   <Detail name="用印时间" value={request.useAt} />
                   <Detail name="预计归还" value={request.expectedReturnAt} />
                   {decision && <Detail name="审批" value={`${decision.by}　${decision.at}`} />}

@@ -253,7 +253,14 @@ export default async function HrPage({
             )}
         </div>
         {view === 'seal' ? (
-          <SealRequestBoard requests={sealRequests} canApply={applySeal} canReview={reviewSeal} seeAll={seeAllSeal} applicationDate={now} />
+          <SealRequestBoard
+            requests={sealRequests}
+            canApply={applySeal}
+            canReview={reviewSeal}
+            seeAll={seeAllSeal}
+            applicationDate={now}
+            applicantName={user.name}
+          />
         ) : view === 'people' ? (
           <PeopleBoard names={pickerNames} hidden={pickerHidden} />
         ) : view === 'sheet' ? (
