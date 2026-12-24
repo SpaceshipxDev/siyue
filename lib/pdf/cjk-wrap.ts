@@ -8,20 +8,14 @@
 // code there (交货单 for shipment s-mt8935fw-cjht6j, 2026-08-25). The same
 // pattern sits in the 外协单 and 检验报告 tables.
 //
-// The fix hands textkit a break opportunity between CJK characters that costs
-// nothing and prints nothing. textkit treats any syllable with
-// `s.trim() === ''` as glue — a free break, no hyphen drawn — and U+FEFF is
-// the one zero-width character JavaScript's `trim()` strips. So a CJK word is
-// returned as its characters joined by U+FEFF: the text wraps at any
-// character, the glue is invisible, and nothing is hyphenated.
+// Textkit treats an empty syllable as glue, allowing a line break without a
+// hyphen. Empty syllables leave the text passed to the font unchanged, so
+// they add neither spacing nor a missing-glyph box to the printed name.
 //
-// Two guards keep the rest of the paperwork byte-for-byte the same:
+// The length thresholds keep short labels and identifiers together:
 //
-// - Only words of MIN_LEN+ characters are split. The glue glyph still takes
-//   `letterSpacing`, so a tracked label like 交货单 (letterSpacing 6) would
-//   double its tracking if it were split. Every tracked string in lib/pdf is
-//   ≤ 5 characters, and a name has to pass ~10 characters before it can
-//   overflow a name column, so the threshold keeps the two cases apart.
+// - Chinese words of MIN_LEN+ characters get break opportunities. Short
+//   labels such as 交货单 stay together.
 // - Short non-CJK runs stay whole. YNMX-26-8-17-231, a 料号, an SF tracking
 //   code read as one thing and shouldn't be split for cosmetic reasons — the
 //   reason hyphenation was disabled in the first place. But a run WIDER THAN
@@ -40,8 +34,6 @@ const CJK = '\\u2E80-\\u9FFF\\uF900-\\uFAFF\\uFF00-\\uFFEF\\u3000-\\u303F'
 const HAS_CJK = new RegExp(`[${CJK}]`)
 const TOKEN = new RegExp(`[${CJK}]|[^${CJK}]+`, 'g')
 
-// U+FEFF ZERO WIDTH NO-BREAK SPACE — zero advance, whitespace to `trim()`.
-export const CJK_GLUE = '﻿'
 export const MIN_LEN = 8
 // 非 CJK 的长串到这个长度才给断点 — 再短的整体留着更好读。
 export const LONG_LEN = 12
@@ -54,12 +46,11 @@ const NO_BREAK_BEFORE = /^[-–—_/\\,.:;!?)\]}%°）】」』》〉，。、�
 // … nor end with these.
 const NO_BREAK_AFTER = /[(\[{（【「『《〈¥$]$/
 
-// Join boxes with the invisible glue so textkit sees a free break between
-// each pair.
+// Keep the break opportunities in the syllable list and out of the text.
 function glue(boxes: string[]): string[] {
   const out: string[] = []
   for (const b of boxes) {
-    if (out.length) out.push(CJK_GLUE)
+    if (out.length) out.push('')
     out.push(b)
   }
   return out
