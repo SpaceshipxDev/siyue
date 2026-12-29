@@ -257,6 +257,7 @@ type ShipmentRow = {
 }
 
 type ShipmentPartRow = {
+  deliveryNote?: string
   shipmentId: string
   partId: string
   qty: number
@@ -838,6 +839,7 @@ function toShipment(r: ShipmentRow) {
 function fromShipmentPart(r: AnyRow): ShipmentPartRow {
   return {
     shipmentId: r.shipment_id as string,
+    deliveryNote: r.delivery_note ?? undefined,
     partId: r.part_id as string,
     qty: Number(r.qty ?? 0),
   }
@@ -1510,6 +1512,7 @@ function composeJob(job: JobRow, snap: DbSnapshot): Job {
     createdBy: s.createdBy,
     parts: (snap.idx.shipmentPartsByShipment.get(s.id) ?? []).map((sp) => ({
       componentId: trimPartId(sp.partId),
+      deliveryNote: sp.deliveryNote,
       qty: sp.qty,
     })),
   }))
@@ -5579,6 +5582,20 @@ export async function deleteShipment(
 
 // 改一张出货单上某个零件的数量。0 = 把这个零件从单子上拿掉; 拿到一个零件都
 // 不剩时整单一起删, 免得留一张空单在记录里。
+export async function updateShipmentNote(jobId: string, shipmentId: string, componentId: string, note: string) {
+  return withWriteLock(async () => {
+    const snap = await loadJobSnapshot(jobId)
+    const partId = findPartIdInSnap(snap, jobId, componentId)
+    if (!partId || !snap.shipments.some(s => s.id === shipmentId))
+      throw new Error('交货单明细不存在')
+    const result = await supabase.from('shipment_parts')
+      .update({ delivery_note: note })
+      .eq('shipment_id', shipmentId).eq('part_id', partId)
+      .select('part_id').single()
+    if (result.error || !result.data) throw new Error('备注未保存，请刷新交货单')
+  })
+}
+
 export async function updateShipmentPartQty(
   shipmentId: string,
   componentId: string,

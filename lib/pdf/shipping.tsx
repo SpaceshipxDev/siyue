@@ -181,9 +181,9 @@ export function ShippingDocPDF({
     ? shipment.parts
         .map((sp) => {
           const c = componentById.get(sp.componentId)
-          return c ? { component: c, qty: sp.qty } : null
+          return c ? { component: c, qty: sp.qty, note: sp.deliveryNote ?? stripProcessMethodFromNotes(c.notes) } : null
         })
-        .filter((x): x is { component: Job['components'][number]; qty: number } => x !== null)
+        .filter((x): x is { component: Job['components'][number]; qty: number; note: string } => x !== null)
     : []
   const shippingStarted = shippingRows.length > 0
   const totalShipped = shippingRows.reduce((s, r) => s + r.qty, 0)
@@ -253,7 +253,7 @@ export function ShippingDocPDF({
                 </View>
               </View>
 
-              {shippingRows.map(({ component: c, qty }, i) => {
+              {shippingRows.map(({ component: c, qty, note }, i) => {
                 const img = c.imageUrl ? images.get(c.imageUrl) : undefined
                 return (
                   <View key={c.id} style={GRID.row} wrap={false}>
@@ -290,7 +290,7 @@ export function ShippingDocPDF({
                     </View>
                     <View style={[GRID.cell, { width: COL.notes }]}>
                       <Text style={styles.td}>
-                        {stripProcessMethodFromNotes(c.notes) || '—'}
+                        {note || '—'}
                       </Text>
                     </View>
                   </View>

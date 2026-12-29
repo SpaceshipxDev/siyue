@@ -855,7 +855,7 @@ export type JobReturn = {
 // for that componentId. Mostly grown via the 制作出货单 picker, which writes
 // a row here per submission. createdAt is ISO so we can render local time
 // down to the minute on the 出货记录 column.
-export type ShipmentEntry = { componentId: string; qty: number }
+export type ShipmentEntry = { componentId: string; qty: number; deliveryNote?: string }
 
 export type Shipment = {
   id: string

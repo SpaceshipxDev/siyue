@@ -2339,3 +2339,24 @@ export function NameCombobox({
     </>
   )
 }
+
+export function ShipmentNote({ value, ...ids }: {
+  jobId: string; shipmentId: string; componentId: string; value: string
+}) {
+  const [saved, setSaved] = useState(value)
+  return <EditableTextArea value={saved} placeholder="填写备注" onSave={async note => {
+    const save = mutate({ kind: 'updateShipmentNote', ...ids, note })
+    pendingNotes.add(save)
+    try {
+      await save
+      setSaved(note)
+    } finally {
+      pendingNotes.delete(save)
+    }
+  }} />
+}
+
+const pendingNotes = new Set<Promise<unknown>>()
+export function savingShipmentNote() {
+  return pendingNotes.size > 0
+}

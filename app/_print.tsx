@@ -3,6 +3,7 @@
 import { useState, useTransition } from 'react'
 import { useRouter } from 'next/navigation'
 import { withBase } from '@/lib/base-path'
+import { savingShipmentNote } from './_editable'
 import { mutate } from '@/lib/mutate'
 
 // Toolbar shown on the editable doc pages (出货单 / 外协单). The 打印 button
@@ -79,6 +80,12 @@ export function PrintToolbar({
         ))}
       <a
         href={withBase(pdfHref)}
+        onClick={event => {
+          if (shipmentId && savingShipmentNote()) {
+            event.preventDefault()
+            setError('备注正在保存，请稍后再点打印')
+          } else setError(null)
+        }}
         target="_blank"
         rel="noopener"
         className="px-3 py-1.5 text-[12px] tracking-wider bg-[var(--color-ink)] text-[var(--color-surface)] rounded-[2px] hover:opacity-80"

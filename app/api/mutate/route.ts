@@ -61,6 +61,7 @@ import {
   markJobAsDraft,
   prepareShipping,
   deleteShipment,
+  updateShipmentNote,
   updateShipmentPartQty,
   setBlockMembersReturnedQty,
   setBlockMemberUnitPrice,
@@ -2737,6 +2738,16 @@ async function dispatch(
     // === 财务 / 应收账款 (开票 + 回款) ===
     // 出货单开错了 — 改数量 / 整单删。和"制作出货单"同一批人 (商务 + 出货
     // 站): 单子是在装车口打错的, 拿着货的人当场就看出来了。
+    case 'updateShipmentNote': {
+      const { jobId, shipmentId, componentId, note } = body
+      if (!isString(jobId) || !isString(shipmentId) || !isString(componentId) ||
+          typeof note !== 'string' || note.length > 2000) return err('请检查备注，最多2000字')
+      if (!canEditShipment(await requireUser())) return err('无权修改出货单', 403)
+      await updateShipmentNote(jobId, shipmentId, componentId, note)
+      revalidatePath('/')
+      return Response.json(ok())
+    }
+
     case 'updateShipmentPartQty': {
       const shipmentId = body.shipmentId
       const componentId = body.componentId

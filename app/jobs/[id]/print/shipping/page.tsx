@@ -16,6 +16,7 @@ import { proxiedStorageUrl } from '@/lib/storage-url'
 import { stripProcessMethodFromNotes } from '@/lib/pdf/sanitize'
 import { PrintToolbar } from '@/app/_print'
 import {
+  ShipmentNote,
   ComponentText,
   CustomerText,
   JobNotes,
@@ -64,9 +65,9 @@ export default async function ShippingDocPage(
     ? shipment.parts
         .map((sp) => {
           const c = componentById.get(sp.componentId)
-          return c ? { component: c, qty: sp.qty } : null
+          return c ? { component: c, qty: sp.qty, note: sp.deliveryNote ?? stripProcessMethodFromNotes(c.notes) } : null
         })
-        .filter((x): x is { component: typeof job.components[number]; qty: number } => x !== null)
+        .filter((x): x is { component: typeof job.components[number]; qty: number; note: string } => x !== null)
     : []
   const shippingStarted = shippingRows.length > 0
   const totalShipped = shippingRows.reduce((s, r) => s + r.qty, 0)
@@ -219,7 +220,7 @@ export default async function ShippingDocPage(
                 </tr>
               </thead>
               <tbody>
-                {shippingRows.map(({ component: c, qty }, i) => (
+                {shippingRows.map(({ component: c, qty, note }, i) => (
                   <tr key={c.id}>
                     <td className="mono text-[var(--color-ink-3)]">
                       {String(i + 1).padStart(2, '0')}
@@ -262,7 +263,10 @@ export default async function ShippingDocPage(
                     </td>
                     <td className="mono">{qty}</td>
                     <td className="text-[var(--color-ink-2)]">
-                      {stripProcessMethodFromNotes(c.notes) || '—'}
+                      {shipment && canEditShipment(user) ? (
+                        <ShipmentNote key={shipment.id} jobId={job.id} shipmentId={shipment.id}
+                          componentId={c.id} value={note} />
+                      ) : note || '—'}
                     </td>
                   </tr>
                 ))}
