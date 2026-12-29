@@ -839,7 +839,7 @@ function toShipment(r: ShipmentRow) {
 function fromShipmentPart(r: AnyRow): ShipmentPartRow {
   return {
     shipmentId: r.shipment_id as string,
-    deliveryNote: r.delivery_note ?? undefined,
+    deliveryNote: typeof r.delivery_note === 'string' ? r.delivery_note : undefined,
     partId: r.part_id as string,
     qty: Number(r.qty ?? 0),
   }
