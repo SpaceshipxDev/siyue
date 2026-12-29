@@ -159,7 +159,18 @@ export function InspectionFooter({ sheet, edit }: EditableForm) {
       </div>
       <div className={styles.footerLine}>
         <span>供应商结论　<strong className={verdict === '不合格' ? styles.failed : undefined}>{verdict || (edit ? '待检' : '＿＿＿＿')}</strong></span>
-        <span>检验员／日期　{sheet.inspector}　{sheet.inspectedAt}</span>
+        {edit ? (
+          <>
+            <span>检验员　{sheet.inspector}</span>
+            <label>
+              检验日期
+              <InlineField label="供应商检验日期" type="date" value={sheet.inspectedAt}
+                change={(inspectedAt) => edit({ inspectedAt })} />
+            </label>
+          </>
+        ) : (
+          <span>检验员／日期　{sheet.inspector}　{sheet.inspectedAt}</span>
+        )}
         <span>工单号　{sheet.jobNo}</span>
         <span>图纸编号　{sheet.drawingNo}</span>
         <span>材料　{sheet.material}</span>

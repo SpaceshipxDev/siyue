@@ -395,11 +395,11 @@ export function BalloonEditor({
           <div className="mt-2 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
             {([
               ['jobNo', '工单号'], ['drawingNo', '图纸编号'], ['material', '材料'],
-              ['inspector', '供应商检验员'], ['inspectedAt', '供应商检验日期'],
+              ['inspector', '供应商检验员'],
             ] as const).map(([key, label]) => (
               <label key={key} className="flex items-center gap-2">
                 <span className="w-[7em] shrink-0">{label}</span>
-                <input type={key === 'inspectedAt' ? 'date' : 'text'} value={sheet[key]}
+                <input value={sheet[key]}
                   onChange={(e) => edit({ [key]: e.target.value })} className={`${field} w-full min-w-0`} />
               </label>
             ))}
