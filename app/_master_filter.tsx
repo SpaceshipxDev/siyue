@@ -238,11 +238,12 @@ const MONEY_FILTER_LABEL: Record<MoneyFilter, string> = {
 // 金额 column funnel (商务 overview only, 于海伟 2026-10-30) —— 按订单额和毛
 // 利切: 还没定金额的、多大的单、毛利亏了 / 不到 30% 的 (跟财务订单那边标红、
 // 标橙同一个口径)。单选, 跟收款那一个一样。
-type AmountFilter = 'all' | 'unpriced' | 'lt1w' | 'w1to5' | 'gt5w' | 'loss' | 'thin'
+type AmountFilter = 'all' | 'unpriced' | 'lt10' | 'lt1w' | 'w1to5' | 'gt5w' | 'loss' | 'thin'
 
 const AMOUNT_FILTER_LABEL: Record<AmountFilter, string> = {
   all: '全部',
   unpriced: '未定金额',
+  lt10: '小于 10 元',
   lt1w: '1 万以下',
   w1to5: '1 万 – 5 万',
   gt5w: '5 万以上',
@@ -260,6 +261,7 @@ function rowMatchesAmount(r: MasterRow, f: AmountFilter): boolean {
   const a = r.amountCny
   if (f === 'unpriced') return a == null
   if (a == null) return false
+  if (f === 'lt10') return a < 10
   if (f === 'lt1w') return a < 10_000
   if (f === 'w1to5') return a >= 10_000 && a <= 50_000
   if (f === 'gt5w') return a > 50_000
@@ -871,7 +873,7 @@ export function MasterSheet({
 
   // 金额 funnel 的数 —— 跟收款那一个一样, 数在日期范围之内。
   const amountCounts = useMemo(() => {
-    const keys: AmountFilter[] = ['all', 'unpriced', 'lt1w', 'w1to5', 'gt5w', 'loss', 'thin']
+    const keys = Object.keys(AMOUNT_FILTER_LABEL) as AmountFilter[]
     const c = Object.fromEntries(keys.map((k) => [k, 0])) as Record<AmountFilter, number>
     if (!showMoney || !treatAsOverview) return c
     for (const r of dateFiltered) for (const k of keys) if (rowMatchesAmount(r, k)) c[k] += 1
@@ -1960,7 +1962,7 @@ function AmountHeaderFilter({
 
   const groups: { key: AmountFilter; tone?: StatusTone }[][] = [
     [{ key: 'unpriced' }],
-    [{ key: 'lt1w' }, { key: 'w1to5' }, { key: 'gt5w' }],
+    [{ key: 'lt10' }, { key: 'lt1w' }, { key: 'w1to5' }, { key: 'gt5w' }],
     [
       { key: 'loss', tone: 'overdue' },
       { key: 'thin', tone: 'warning' },
