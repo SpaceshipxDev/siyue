@@ -8,6 +8,11 @@
 //
 // Pure functions only ⇒ safe to import from both server and client modules.
 
+export const FINANCE_MONTHS = [
+  '01', '02', '03', '04', '05', '06',
+  '07', '08', '09', '10', '11', '12',
+] as const
+
 export type FinanceStatus =
   | 'uninvoiced' // 未开票 — shipped, no invoice issued yet
   | 'invoiced' // 已开票 — invoiced, nothing collected

@@ -1,5 +1,6 @@
 import Link from 'next/link'
 import { redirect } from 'next/navigation'
+import { Suspense } from 'react'
 import {
   canEditCanteen,
   canSeeCanteen,
@@ -52,6 +53,7 @@ import { LoanBoard } from './_loans'
 import { MonthlyStats } from './_stats'
 import { CanteenBoard } from './_canteen'
 import { getCanteenMonth } from '@/lib/canteen'
+import { FinanceLinkLabel } from './_link_feedback'
 
 export const dynamic = 'force-dynamic'
 
@@ -111,9 +113,7 @@ export default async function FinancePage({
     filter?: string
     cat?: string
     page?: string
-    m?: string
     pm?: string
-    sm?: string
     cm?: string
     open?: string
   }>
@@ -228,11 +228,19 @@ export default async function FinancePage({
         {tab === 'expense' && (
           <ExpenseTab params={params} month={month} monthLabel={monthLabel} userName={user.name} />
         )}
-        {tab === 'stats' && <MonthlyStats sm={params.sm} todayStr={todayStr} />}
+        {tab === 'stats' && (
+          <Suspense fallback={<FinanceLoading />}>
+            <MonthlyStats todayStr={todayStr} />
+          </Suspense>
+        )}
         {tab === 'payroll' && <PayrollTab pm={params.pm} thisMonth={month} />}
         {tab === 'loan' && <LoanTab user={user} todayStr={todayStr} />}
         {tab === 'raise' && <RaiseTab todayStr={todayStr} />}
-        {tab === 'month' && <MonthlyCashflow m={params.m} todayStr={todayStr} />}
+        {tab === 'month' && (
+          <Suspense fallback={<FinanceLoading />}>
+            <MonthlyCashflow todayStr={todayStr} />
+          </Suspense>
+        )}
         {tab === 'canteen' && (
           <CanteenTab
             month={/^\d{4}-\d{2}$/.test(params.cm ?? '') ? params.cm! : month}
@@ -243,6 +251,10 @@ export default async function FinancePage({
       </main>
     </div>
   )
+}
+
+function FinanceLoading() {
+  return <p className="py-10 text-center text-[13px] text-[var(--color-ink-3)]" role="status">加载中…</p>
 }
 
 // Sub-tab row — same underline-active text-toggle idiom as the ledger filters.
@@ -305,7 +317,7 @@ function FinanceTabs({
                 : 'border-transparent font-medium text-[var(--color-ink-3)] hover:text-[var(--color-ink-2)] hover:border-[var(--color-border-strong)]'
             }`}
           >
-            {t.label}
+            <FinanceLinkLabel>{t.label}</FinanceLinkLabel>
           </Link>
         )
       })}
@@ -563,16 +575,14 @@ async function PayrollTab({
   // 打开工资默认看的是**该核算的那个月**, 不是日历上的这个月: 工资是月初算
   // 上个月的 —— 九月初打开, 要算的是八月 (考勤、加班、请假都是八月的)。上个
   // 月已经发放了, 才轮到这个月。点月份照旧能切到任何一个月。
-  let month = thisMonth
-  if (isPayrollMonth(pm ?? '')) {
-    month = pm as string
-  } else {
-    const last = prevMonth(thisMonth)
-    if (!(await getPayrollSheet(last)).paid) month = last
-  }
+  const last = prevMonth(thisMonth)
+  const selectedMonth = pm && isPayrollMonth(pm)
+    ? Promise.resolve(pm)
+    : getPayrollSheet(last).then((sheet) => sheet.paid ? thisMonth : last)
 
-  const [view, payrollMonths, hrMonths] = await Promise.all([
-    loadPayroll(month),
+  const [month, view, payrollMonths, hrMonths] = await Promise.all([
+    selectedMonth,
+    selectedMonth.then(loadPayroll),
     getPayrollMonths(),
     getHrMonths(),
   ])

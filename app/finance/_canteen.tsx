@@ -1,6 +1,7 @@
 'use client'
 
 import Link from 'next/link'
+import { FinanceLinkLabel } from './_link_feedback'
 import { useRef, useState, useTransition } from 'react'
 import { useRouter } from 'next/navigation'
 import { formatCny, type VoucherFile } from '@/lib/data'
@@ -80,7 +81,7 @@ export function CanteenBoard({
             aria-label="上一月"
             className="px-1.5 text-[15px] text-[var(--color-ink-3)] hover:text-[var(--color-ink)]"
           >
-            ‹
+            <FinanceLinkLabel>‹</FinanceLinkLabel>
           </Link>
           <span className="min-w-[92px] text-center text-[14px] font-semibold tabular-nums text-[var(--color-ink)]">
             {y}年{m}月
@@ -90,7 +91,7 @@ export function CanteenBoard({
             aria-label="下一月"
             className="px-1.5 text-[15px] text-[var(--color-ink-3)] hover:text-[var(--color-ink)]"
           >
-            ›
+            <FinanceLinkLabel>›</FinanceLinkLabel>
           </Link>
         </div>
         <span className="ml-auto flex items-baseline gap-2">

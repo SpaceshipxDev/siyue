@@ -8,6 +8,7 @@ import { showToast } from '@/app/_toast'
 import { formatCny } from '@/lib/data'
 import { EditableText } from '@/app/_editable'
 import { SearchInput } from '@/app/_search'
+import { FinanceLinkLabel } from './_link_feedback'
 import { VoucherCell } from './_vouchers'
 import type { VoucherFile } from '@/lib/data'
 import {
@@ -85,7 +86,7 @@ export function ExpenseLedger({
   const pathname = usePathname()
   const [search, setSearch] = useState(q)
   const [modalOpen, setModalOpen] = useState(false)
-  const [, startNav] = useTransition()
+  const [searchPending, startNav] = useTransition()
   const debounce = useRef<ReturnType<typeof setTimeout> | null>(null)
 
   const hrefFor = (opts: { q?: string; filter?: ExpenseFilter; page?: number }) => {
@@ -136,7 +137,7 @@ export function ExpenseLedger({
                       : 'font-medium text-[var(--color-ink-3)] group-hover:text-[var(--color-ink-2)]'
                   }`}
                 >
-                  {FILTER_LABEL[f]}
+                  <FinanceLinkLabel>{FILTER_LABEL[f]}</FinanceLinkLabel>
                 </span>
                 <span className="mono text-[11px] text-[var(--color-ink-4)] tabular-nums">
                   {counts[f]}
@@ -147,7 +148,14 @@ export function ExpenseLedger({
         </div>
 
         <div className="ml-auto flex items-center gap-6">
-          <SearchInput q={search} setQ={onSearchChange} placeholder="搜索 · 对象 / 备注" />
+          <div className="relative" aria-busy={searchPending}>
+            <SearchInput q={search} setQ={onSearchChange} placeholder="搜索 · 对象 / 备注" />
+            {searchPending && (
+              <span className="absolute left-0 top-full mt-1 text-[11px] text-[var(--color-ink-3)]" role="status">
+                筛选中…
+              </span>
+            )}
+          </div>
           <a
             href={exportHref}
             className="inline-flex items-center gap-1.5 text-[13px] text-[var(--color-ink-3)] hover:text-[var(--color-ink)] transition-colors whitespace-nowrap"
@@ -772,7 +780,7 @@ function PageArrow({
       aria-label={dir === 'prev' ? '上一页' : '下一页'}
       className="text-[18px] leading-none text-[var(--color-ink-2)] hover:text-[var(--color-ink)] transition-colors px-1"
     >
-      {glyph}
+      <FinanceLinkLabel>{glyph}</FinanceLinkLabel>
     </Link>
   )
 }

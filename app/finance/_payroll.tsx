@@ -9,6 +9,7 @@ import { showToast } from '@/app/_toast'
 import { EditableText } from '@/app/_editable'
 import { SearchSelect } from '@/app/_search_select'
 import { PayrollImport } from './_payroll_import'
+import { FinanceLinkLabel } from './_link_feedback'
 import { formatCny } from '@/lib/data'
 import {
   deptsInUse,
@@ -102,11 +103,6 @@ export function PayrollBoard({
 
   const monthOptions = [...new Set([...months, month])].sort().reverse()
 
-  function go(m: string) {
-    setOpen(null)
-    router.push(`/finance?tab=payroll&pm=${m}`)
-  }
-
   // Lets the failure through on purpose: EditableText reverts the cell and
   // toasts the server's own words (e.g. 这个月已发放，先撤销再改).
   async function save(body: Record<string, unknown> & { kind: string }) {
@@ -164,18 +160,20 @@ export function PayrollBoard({
       {/* 月份 */}
       <div className="mb-6 flex flex-wrap items-center gap-1.5">
         {monthOptions.slice(0, 13).map((m) => (
-          <button
+          <Link
             key={m}
-            type="button"
-            onClick={() => go(m)}
+            href={`/finance?tab=payroll&pm=${m}`}
+            prefetch={false}
+            aria-current={m === month ? 'date' : undefined}
+            onNavigate={() => setOpen(null)}
             className={`${chip} ${
               m === month
                 ? 'border-[var(--color-ink)] text-[var(--color-ink)] shadow-[inset_0_0_0_1px_var(--color-ink)]'
                 : 'border-[var(--color-border)] text-[var(--color-ink-3)] hover:border-[var(--color-border-strong)]'
             }`}
           >
-            {monthLabel(m)}
-          </button>
+            <FinanceLinkLabel>{monthLabel(m)}</FinanceLinkLabel>
+          </Link>
         ))}
       </div>
 
