@@ -261,10 +261,10 @@ function capProgramming(rows: AnyRow[], changed: Map<AnyRow, number>) {
 
 /**
  * 各工序的经手金额比例 —— 库里一律按零件售价 × 5% 算, 这
- * 几道改成自己的比例: 手工 4%、打磨 3%、喷漆 2.5%; 没列的照旧 5%。在拆件 ·
+ * 几道改成自己的比例: 手工 3.5%、打磨 2.5%、喷漆 2.5%; 没列的照旧 5%。在拆件 ·
  * 加刀、返工单价、编程折算之后再折, 所以哪种零件都一样。
  */
-export const STAGE_VALUE_RATES: Record<string, number> = { 手工: 0.04, 打磨: 0.03, 喷漆: 0.025 }
+export const STAGE_VALUE_RATES: Record<string, number> = { 手工: 0.035, 打磨: 0.025, 喷漆: 0.025 }
 export const BASE_VALUE_RATE = 0.05
 export const RATED_STAGES = Object.keys(STAGE_VALUE_RATES)
 
